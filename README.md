@@ -2,13 +2,13 @@
 
 [![Go](https://img.shields.io/badge/Go-1.26-blue)](https://go.dev) [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/alanchenchen/suna)](https://github.com/alanchenchen/suna/releases)
 
-> A local-first, general-purpose AI agent: choose your models, delegate bounded work, and use the terminal or official Web client for files, code, research, and automation.
+> A local-first, general-purpose AI agent: choose your models, delegate bounded work, and use the terminal or the official desktop app for files, code, research, and automation.
 
 Suna runs the Agent, tools, and session management on your machine. Connect OpenAI, Anthropic, or OpenAI-compatible model services, and let the main Agent delegate focused tasks to different models with explicit context and tool access.
 
-Use the built-in TUI or [Suna App](https://github.com/alanchenchen/suna-app), the official Web client for the same Runtime.
+Use the built-in TUI or [Suna App](https://github.com/alanchenchen/suna-app), the official desktop client for the same Runtime.
 
-[Quick start](#quick-start) · [Official Web client](#official-web-client) · [Documentation](docs/README.md) · [中文 README](README.zh-CN.md)
+[Quick start](#quick-start) · [Suna App](#suna-app) · [Documentation](docs/README.md) · [中文 README](README.zh-CN.md)
 
 Local-first means the Runtime and persistent state live on your machine; model requests still send context to your configured model service. Suna is available under the [MIT License](LICENSE), including for commercial use.
 
@@ -42,7 +42,7 @@ Suna prepares summaries in the background, condensing older tool output before s
 
 The built-in TUI and official Suna App connect to the same Runtime, which owns sessions, Agent runs, tools, Guard, and persistence. You can also build clients against the [public protocol](docs/tcp-client.md).
 
-The Runtime ships as a Go binary for macOS, Linux, and Windows: prebuilt releases require no separate Node.js or desktop runtime. Suna App is installed and versioned separately.
+The Runtime ships as a single Go binary for macOS, Linux, and Windows. Suna App is installed and versioned separately.
 
 The TUI uses incremental rendering and windowed layout to reduce repeated work in long sessions. Reproducible benchmarks and known limits are documented in [Performance](docs/performance.md).
 
@@ -112,11 +112,11 @@ The updater shows release notes and asks before downloading, verifying checksums
 
 Suna is under active development. Back up important local data before upgrades or troubleshooting; do not delete database files as a routine recovery step. For diagnosis, start with the logs under `~/.suna/logs/`.
 
-## Official Web client
+## Suna App
 
-[Suna App](https://github.com/alanchenchen/suna-app) is the official browser client for an installed Suna Runtime. Its Go Gateway connects through the public local protocol; the browser talks to the Gateway, not directly to the Runtime's TCP socket. It does not contain a second Agent implementation.
+[Suna App](https://github.com/alanchenchen/suna-app) is the official desktop client for an installed Suna Runtime: a native window on macOS and Windows instead of a terminal. It contains no Runtime and no second Agent implementation; it starts or connects to the same daemon the TUI uses, over the public TCP protocol.
 
-Start with the [Suna App README](https://github.com/alanchenchen/suna-app#readme) for setup, builds, and compatibility requirements. App and Runtime releases are independent; compatibility depends on the Runtime protocol and advertised capabilities, not matching version numbers. Do not assume every TUI feature is already available in the Web client.
+Both clients read the same `~/.suna`, so a session started in one appears in the other. App and Runtime releases are independent; compatibility depends on the protocol capabilities the Runtime reports at handshake, not matching version numbers. Do not assume every TUI feature is already available in the App.
 
 ## Try these tasks
 

@@ -2,13 +2,13 @@
 
 [![Go](https://img.shields.io/badge/Go-1.26-blue)](https://go.dev) [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/alanchenchen/suna)](https://github.com/alanchenchen/suna/releases)
 
-> 本地优先的通用 AI Agent：自由选择模型，按任务分工，在终端或官方 Web 客户端中处理文件、代码、资料与自动化。
+> 本地优先的通用 AI Agent：自由选择模型，按任务分工，在终端或官方桌面客户端中处理文件、代码、资料与自动化。
 
 Suna 在本机运行 Agent、工具和会话管理。你可以配置 OpenAI、Anthropic 或兼容协议的模型服务，让主 Agent 把边界清晰的工作委派给不同模型，并明确每个子任务获得的上下文和工具。
 
-使用内置 TUI，或通过 **[Suna App](https://github.com/alanchenchen/suna-app)** 官方 Web 客户端连接同一个 Runtime。
+使用内置 TUI，或通过 **[Suna App](https://github.com/alanchenchen/suna-app)** 官方桌面客户端连接同一个 Runtime。
 
-[快速开始](#快速开始) · [官方 Web 客户端](#官方-web-客户端) · [文档](docs/README.md) · [English README](README.md)
+[快速开始](#快速开始) · [Suna App](#suna-app) · [文档](docs/README.md) · [English README](README.md)
 
 本地优先指 Runtime 和持久化状态位于本机；模型请求仍会把上下文发送到你配置的模型服务。Suna 使用 [MIT 许可证](LICENSE)，允许商业使用。
 
@@ -42,7 +42,7 @@ Suna 提前在后台生成摘要，先整理较早的大段工具输出，必要
 
 内置 TUI 和官方 Suna App 连接同一个 Runtime，由 Runtime 管理会话、Agent 运行、工具、Guard 和持久化。你也可以通过[公开协议](docs/tcp-client.md)开发自己的客户端。
 
-Runtime 提供 macOS、Linux 和 Windows 的 Go 二进制；使用预构建版本无需额外安装 Node.js 或桌面运行环境。Suna App 独立安装和发版。
+Runtime 提供 macOS、Linux 和 Windows 的单个 Go 二进制。Suna App 独立安装和发版。
 
 TUI 使用增量渲染和窗口化布局，减少长会话中的重复计算；可复现基准和已知限制见[性能文档](docs/performance.md)。
 
@@ -112,11 +112,11 @@ suna update
 
 Suna 仍在积极开发中。升级或排障前请备份重要本地数据，不要把删除数据库作为常规恢复步骤。诊断可从 `~/.suna/logs/` 下的日志开始。
 
-## 官方 Web 客户端
+## Suna App
 
-[Suna App](https://github.com/alanchenchen/suna-app) 是连接已安装 Suna Runtime 的官方浏览器客户端。Go Gateway 通过公开本地协议连接 Runtime；浏览器只与 Gateway 通信，不直接访问 Runtime 的 TCP socket。它不包含第二套 Agent 实现。
+[Suna App](https://github.com/alanchenchen/suna-app) 是连接已安装 Suna Runtime 的官方桌面客户端：在 macOS 和 Windows 上提供原生窗口，而不是终端。它不包含 Runtime，也不包含第二套 Agent 实现；它启动或连接的是 TUI 使用的同一个 daemon，走公开 TCP 协议。
 
-安装、构建和兼容要求见 [Suna App README](https://github.com/alanchenchen/suna-app#readme)。App 与 Runtime 独立发版，兼容性取决于 Runtime 协议和公开能力，不要求版本号相同。不要默认所有 TUI 功能都已经在 Web 客户端中提供。
+两个客户端读取同一份 `~/.suna`，在其中一个开始的会话会出现在另一个里。App 与 Runtime 独立发版，兼容性取决于 Runtime 握手时上报的协议能力，不要求版本号相同。不要默认所有 TUI 功能都已经在 App 中提供。
 
 ## 试试这些任务
 
