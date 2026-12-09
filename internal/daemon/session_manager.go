@@ -713,12 +713,22 @@ func (m *sessionManager) infoFor(meta memory.SessionMeta) protocol.SessionInfo {
 func (m *sessionManager) snapshotForConn(connID string, meta memory.SessionMeta, rt *sessionRuntime, snap agent.SessionSnapshot) protocol.SessionSnapshot {
 	messages := make([]protocol.SnapshotMessage, 0, len(snap.Messages))
 	for _, msg := range snap.Messages {
+		// 工具产出的图片消息不进入展示历史：其引用已在 tool result 中，
+		// 以 user 角色展示会让客户端误以为用户发送了图片。
+		if msg.Origin == memory.OriginTool && memory.HasImage(msg) {
+			continue
+		}
+		// 展示文本必须包含媒体引用：TextContent 不落库，恢复后只有 Content 可用。
+		// 无图消息直接取 Text，避免为整段历史构造投影副本。
 		text := msg.Text()
+		if memory.HasImage(msg) {
+			text = memory.ProjectMessage(msg).Text()
+		}
 		// 空白只用于过滤无展示内容的非工具消息，诊断正文与结果字节数必须原样保留。
 		if strings.TrimSpace(text) == "" && len(msg.ToolCalls) == 0 && msg.Observation == nil && msg.Role != model.RoleTool {
 			continue
 		}
-		item := protocol.SnapshotMessage{Role: string(msg.Role), Content: text, Kind: snapshotMessageKind(msg.Role, text), ToolCallID: msg.ToolCallID, ToolStatus: msg.ToolStatus, Truncated: msg.Truncated}
+		item := protocol.SnapshotMessage{Role: string(msg.Role), Content: text, Parts: snapshotParts(msg), ToolCallID: msg.ToolCallID, ToolStatus: msg.ToolStatus, Truncated: msg.Truncated}
 		for _, call := range msg.ToolCalls {
 			item.ToolCalls = append(item.ToolCalls, protocol.SnapshotToolCall{ID: call.ID, Name: call.Name, Arguments: call.Arguments, Intent: call.Intent})
 		}
@@ -760,28 +770,32 @@ func (m *sessionManager) snapshotForConn(connID string, meta memory.SessionMeta,
 	return out
 }
 
-// snapshotMessageKind 按消息角色与文本形态标记展示语义。媒体引用摘要是系统确定性生成的
-// （[image: ...] / [uploaded image: ...]，未来可扩展 [video: ...]），前缀识别可靠，不依赖模型。
-// Kind 与 Role 正交：assistant 恒为 text，user 按是否媒体摘要区分 text/media。
-func snapshotMessageKind(role model.Role, text string) protocol.SnapshotMessageKind {
-	if role == model.RoleAssistant {
-		return protocol.SnapshotMessageKindText
+// snapshotParts 只在含图片块的消息上返回结构化分片；其余消息走 Content 文本路径。
+// 顺序与内容块一致，客户端无需从字符串反解媒体引用。
+func snapshotParts(msg memory.Message) []protocol.MessagePart {
+	if !memory.HasImage(msg) {
+		return nil
 	}
-	if isMediaSummaryText(text) {
-		return protocol.SnapshotMessageKindMedia
+	parts := make([]protocol.MessagePart, 0, len(msg.Content))
+	for _, block := range msg.Content {
+		switch block.Type {
+		case model.ContentText:
+			if block.Text == "" {
+				continue
+			}
+			parts = append(parts, protocol.MessagePart{Type: "text", Text: block.Text})
+		case model.ContentImage:
+			if block.Media == nil {
+				continue
+			}
+			ref := block.Media
+			parts = append(parts, protocol.MessagePart{Type: "image", Source: protocol.AttachmentRef{Kind: string(ref.Kind), Path: ref.Path, URL: ref.URL, MimeType: ref.MimeType, Name: ref.Name, Size: ref.Size}})
+		}
 	}
-	return protocol.SnapshotMessageKindText
-}
-
-// isMediaSummaryText 识别媒体引用摘要文本。格式由 daemon/agent 两侧确定性生成，
-// 且必然携带 source= 引用（三种来源都生成，ValidateImage 保证 name/path/url 非空）；
-// 同时要求前缀与 source= 是为了避免用户手动输入以 [image: 开头的普通文本被误判。
-// 新增媒体类型（如视频）时只需扩展前缀列表。
-func isMediaSummaryText(text string) bool {
-	if !strings.HasPrefix(text, "[image:") && !strings.HasPrefix(text, "[uploaded image:") {
-		return false
+	if len(parts) == 0 {
+		return nil
 	}
-	return strings.Contains(text, "source=")
+	return parts
 }
 
 func (m *sessionManager) cancelAllRuns() {

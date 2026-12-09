@@ -29,6 +29,8 @@ func ProjectMessages(messages []Message) []Message {
 
 func ProjectMessage(message Message) Message {
 	out := message
+	// 投影即离开当前 run：Live 必须清空，否则 sameSource 的 DeepEqual 会误判来源变化。
+	out.Live = false
 	hasImage := false
 	for _, b := range message.Content {
 		if b.Type == model.ContentImage {
@@ -66,6 +68,39 @@ func ProjectMessage(message Message) Message {
 	out.TextContent = text.String()
 	out.Content = []model.ContentBlock{{Type: model.ContentText, Text: out.TextContent}}
 	out.ToolCalls = append([]ToolCall(nil), message.ToolCalls...)
+	return out
+}
+
+// HasImage 判断消息是否携带图片块。
+func HasImage(m Message) bool {
+	for _, b := range m.Content {
+		if b.Type == model.ContentImage {
+			return true
+		}
+	}
+	return false
+}
+
+// ClearLive 结束当前 run：图片块失去活跃资格，下一轮请求按历史引用发送。
+func ClearLive(messages []Message) []Message {
+	out := make([]Message, len(messages))
+	for i, m := range messages {
+		m.Live = false
+		out[i] = m
+	}
+	return out
+}
+
+// DropToolImages 丢弃工具产出的图片消息。图片引用已写入对应 tool result，
+// 同一条事实再以 user 角色进入历史会让模型误判为用户传图，并在 UI 产生幽灵消息。
+func DropToolImages(messages []Message) []Message {
+	out := make([]Message, 0, len(messages))
+	for _, m := range messages {
+		if m.Origin == OriginTool && HasImage(m) {
+			continue
+		}
+		out = append(out, m)
+	}
 	return out
 }
 

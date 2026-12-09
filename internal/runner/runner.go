@@ -577,8 +577,10 @@ func (r *Runner) injectToolImages(working *memory.WorkingMemory) bool {
 		return false
 	}
 	working.AddMessage(memory.Message{
-		Role:    model.RoleUser,
-		Origin:  memory.OriginTool,
+		Role:   model.RoleUser,
+		Origin: memory.OriginTool,
+		// 本 run 注入的图片必须保持活跃，否则会被当作历史图片投影成文本，模型看不到图。
+		Live:    true,
 		Content: unique,
 	})
 	return true

@@ -97,6 +97,10 @@ func TestInjectToolImagesInjectsAcrossTurns(t *testing.T) {
 	if len(last.Content) != 1 || last.Content[0].Type != model.ContentImage {
 		t.Fatalf("injected content should contain the image block")
 	}
+	// 注入图片必须保持活跃，否则会被当作历史图片投影成文本。
+	if !last.Live {
+		t.Fatal("injected tool image must stay live for the current run")
+	}
 }
 
 type cleanupImageExecutor struct {

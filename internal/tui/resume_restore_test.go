@@ -2,13 +2,10 @@ package tui
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
-	"github.com/alanchenchen/suna/internal/memory"
-	"github.com/alanchenchen/suna/internal/model"
 	"github.com/alanchenchen/suna/internal/protocol"
 	"github.com/alanchenchen/suna/internal/tui/components/toolview"
 )
@@ -371,126 +368,6 @@ func TestRestoredUnknownSubtaskNeverRendersSpinnerOrSuccess(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestRestoreMediaReferencesPreservesMessageBlocks(t *testing.T) {
-	imagePath := filepath.Join(t.TempDir(), "screenshot")
-	first := model.MediaRef{Kind: model.MediaAttachment, Name: "first.png", MimeType: "image/png", Size: 1536}
-	second := model.MediaRef{Kind: model.MediaURL, Name: "second.jpg", MimeType: "image/jpeg", URL: "https://example.com/second.jpg"}
-	legacy := "[uploaded image: old.png, image/png, 2.0KB, source=attachment:old.png]"
-	ref := func(image model.MediaRef) model.ContentBlock {
-		return model.ContentBlock{Type: model.ContentImage, Media: &image}
-	}
-	text := func(value string) model.ContentBlock {
-		return model.ContentBlock{Type: model.ContentText, Text: value}
-	}
-	firstSource := "source=attachment:first.png"
-	secondSource := "source=https://example.com/second.jpg"
-	cases := []struct {
-		name    string
-		blocks  []model.ContentBlock
-		want    string
-		sources []string
-	}{
-		{
-			name:    "one image",
-			blocks:  []model.ContentBlock{ref(first)},
-			want:    "📷 Image · first.png · 1.5KB",
-			sources: []string{firstSource},
-		},
-		{
-			name:    "images retain order",
-			blocks:  []model.ContentBlock{ref(first), ref(second)},
-			want:    "📷 Image · first.png · 1.5KB\n📷 Image · second.jpg",
-			sources: []string{firstSource, secondSource},
-		},
-		{
-			name:    "minimal reference without mime or size",
-			blocks:  []model.ContentBlock{ref(model.MediaRef{Kind: model.MediaPath, Name: "screenshot", Path: imagePath})},
-			want:    "📷 Image · screenshot",
-			sources: []string{"source=" + imagePath},
-		},
-		{
-			name:    "text after images stays in place",
-			blocks:  []model.ContentBlock{ref(first), ref(second), text("Later text.\n\nDo not lose this.")},
-			want:    "📷 Image · first.png · 1.5KB\n📷 Image · second.jpg\nLater text.\n\nDo not lose this.",
-			sources: []string{firstSource, secondSource},
-		},
-		{
-			name:    "legacy and current references",
-			blocks:  []model.ContentBlock{text(legacy), ref(second), text("Following text")},
-			want:    "📷 Image · old.png · 2.0KB\n📷 Image · second.jpg\nFollowing text",
-			sources: []string{"source=attachment:old.png", secondSource},
-		},
-	}
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			original := memory.Message{Role: model.RoleUser, Origin: memory.OriginUser, Content: tt.blocks}
-			projected := memory.ProjectMessages([]memory.Message{original})[0]
-			content := projected.Text()
-			for _, source := range tt.sources {
-				if !strings.Contains(content, source) {
-					t.Fatalf("model history = %q, missing %q", content, source)
-				}
-			}
-			snapshot := protocol.SessionSnapshot{Session: protocol.SessionInfo{ID: "s", Status: protocol.SessionStatusIdle}, Messages: []protocol.SnapshotMessage{{Role: "user", Kind: protocol.SnapshotMessageKindMedia, Content: content}}}
-			ui := &TUI{i18n: newTranslator(LocaleEN), width: 100, height: 30}
-			ui.initChatComponents()
-			ui.applySessionSnapshot(snapshot)
-			if len(ui.chat.Messages) != 1 {
-				t.Fatalf("restored messages = %d, want 1", len(ui.chat.Messages))
-			}
-			got, _ := ui.chat.Messages[0].Content.(string)
-			if got = stripANSIForTest(got); got != tt.want {
-				t.Fatalf("restored content = %q, want %q", got, tt.want)
-			}
-			rendered := stripANSIForTest(ui.renderUserMessage(ui.chat.Messages[0].Content, 1000))
-			wantRendered := "  ● " + strings.ReplaceAll(tt.want, "\n", "\n    ")
-			if rendered != wantRendered {
-				t.Fatalf("rendered content = %q, want %q", rendered, wantRendered)
-			}
-			if snapshot.Messages[0].Content != content || projected.Text() != content {
-				t.Fatal("display conversion changed the model/snapshot source")
-			}
-			if tt.blocks[0].Type == model.ContentImage && tt.blocks[0].Media == nil {
-				t.Fatal("display conversion changed the original image")
-			}
-		})
-	}
-}
-
-func TestRestoreMediaLeavesNonReferenceTextUnchanged(t *testing.T) {
-	const first = "[image: first.png, image/png, 10B, source=attachment:first.png]"
-	const imageLabel = "📷 Image · first.png · 10B"
-	const fake = "[image: ordinary text, source=example]"
-	cases := []struct {
-		name, content, want string
-		kind                protocol.SnapshotMessageKind
-	}{
-		{"text-kind message", "Before " + first + " after", "Before " + first + " after", protocol.SnapshotMessageKindText},
-		{"missing closing bracket", "[image: ordinary text, source=example", "[image: ordinary text, source=example", protocol.SnapshotMessageKindMedia},
-		{"source outside brackets", "[image: ordinary text]\nsource=example", "[image: ordinary text]\nsource=example", protocol.SnapshotMessageKindMedia},
-		{"source is empty", "[image: ordinary text, source=]", "[image: ordinary text, source=]", protocol.SnapshotMessageKindMedia},
-		{"source word is not an image reference", fake, fake, protocol.SnapshotMessageKindMedia},
-		{"adjacent prose is not part of the reference", first + " some [text]", first + " some [text]", protocol.SnapshotMessageKindMedia},
-		{"later mention is original text", first + "\nAbout " + fake + "\nKeep source=literal", imageLabel + "\nAbout " + fake + "\nKeep source=literal", protocol.SnapshotMessageKindMedia},
-		{"body followed by reference-shaped quote", first + "\nQuoted example:\n" + fake, imageLabel + "\nQuoted example:\n" + fake, protocol.SnapshotMessageKindMedia},
-		{"malformed next line", first + "\n[image: no source]", imageLabel + "\n[image: no source]", protocol.SnapshotMessageKindMedia},
-	}
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			ui := &TUI{i18n: newTranslator(LocaleEN), width: 100, height: 30}
-			ui.initChatComponents()
-			ui.applySessionSnapshot(protocol.SessionSnapshot{Session: protocol.SessionInfo{ID: "s", Status: protocol.SessionStatusIdle}, Messages: []protocol.SnapshotMessage{{Role: "user", Content: tt.content, Kind: tt.kind}}})
-			if len(ui.chat.Messages) != 1 {
-				t.Fatalf("restored messages = %d, want 1", len(ui.chat.Messages))
-			}
-			got, _ := ui.chat.Messages[0].Content.(string)
-			if got = stripANSIForTest(got); got != tt.want {
-				t.Fatalf("restored content = %q, want %q", got, tt.want)
-			}
-		})
 	}
 }
 

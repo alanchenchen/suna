@@ -479,7 +479,7 @@ agent.run state=failed
 `session.attach` 是 Resume 和 Join Active 的共同原语，method response 直接返回 snapshot：
 
 - `session`：session metadata，包括 cwd、`model_ref`、status、client_count 和 message_count。
-- `messages`：当前有效历史的展示投影，不是仅最近几条文本，也不是完整事件录像。按原顺序包含 `user` / `assistant` / `tool`；通用字段为 `role / content / kind`，`kind=text/media` 区分普通文本和带 `source` 的媒体引用。
+- `messages`：当前有效历史的展示投影，不是仅最近几条文本，也不是完整事件录像。按原顺序包含 `user` / `assistant` / `tool`；通用字段为 `role / content`，含图片的消息额外提供 `parts`（结构化文本与图片分片，图片分片带 `source`），客户端优先按 `parts` 渲染，无 `parts` 时渲染 `content`。
   - 未压缩声明含 `tool_calls[{id,name,arguments,intent?}]`；工具结果含 `tool_call_id / tool_status / truncated`。客户端按 ID 配对，结果展示应沿实时工具的上限，不把缺失状态猜成成功。
   - 已压缩工具只含 `observed_tools[{name,intent?,status?}]` 和保留的助手正文，不含观察全文、旧参数／结果或可永久复用的调用 ID。按消息内顺序展示简洁工具条目，不制造工具开始／结束事件、计时或子任务运行。
 - `compacted`：是否存在较早历史的连续性摘要；不等同于“曾整理过工具”。不返回摘要全文供 UI 展开。

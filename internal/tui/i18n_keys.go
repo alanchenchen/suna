@@ -213,7 +213,6 @@ func defaultTranslationKeys() map[string]map[LocaleID]string {
 		"tui.ask.waiting":                          {LocaleEN: "Waiting for your reply...", LocaleZH: "等待你的回复..."},
 		"tui.ask.help":                             {LocaleEN: "↑↓ choose · Enter confirm · type a custom answer", LocaleZH: "↑↓ 选择 · Enter 确认 · 也可直接输入自定义回答"},
 		"tui.ask.choice_help":                      {LocaleEN: "↑↓ choose · Enter confirm", LocaleZH: "↑↓ 选择 · Enter 确认"},
-		"tui.attachment.title":                     {LocaleEN: "Attachments", LocaleZH: "附件"},
 		"tui.attachment.pending_title":             {LocaleEN: "Pending attachments", LocaleZH: "待发送附件"},
 		"tui.attachment.detected":                  {LocaleEN: "Detected image:", LocaleZH: "检测到图片："},
 		"tui.attachment.detected_data":             {LocaleEN: "Detected pasted image data", LocaleZH: "检测到粘贴图片数据"},

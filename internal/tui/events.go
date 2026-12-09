@@ -660,12 +660,16 @@ func (t *TUI) applySessionSnapshot(p protocol.SessionSnapshot) bool {
 		if t.restoreToolMessage(m) {
 			continue
 		}
-		if m.Content == "" {
+		if len(m.Parts) > 0 {
+			// 结构化分片直接给出文本与附件，无需从字符串反解媒体引用。
+			text, attachments := userMessageContentFromParts(m.Parts)
+			if strings.TrimSpace(text) == "" && len(attachments) == 0 {
+				continue
+			}
+			t.appendNonToolMessage(chatMsg{Role: m.Role, Content: userMessageContent{Text: text, Attachments: attachments}})
 			continue
 		}
-		if m.Kind == protocol.SnapshotMessageKindMedia {
-			// 媒体引用摘要：文本含 source 供模型读回，UI 展示为友好样式而非技术性摘要原文。
-			t.appendNonToolMessage(chatMsg{Role: m.Role, Content: t.renderMediaSummary(m.Content)})
+		if m.Content == "" {
 			continue
 		}
 		t.appendNonToolMessage(chatMsg{Role: m.Role, Content: m.Content})

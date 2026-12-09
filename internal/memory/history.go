@@ -12,9 +12,12 @@ type Message struct {
 	ToolCallID  string               `json:"tool_call_id,omitempty"`
 	Origin      string               `json:"origin,omitempty"`
 	Consumed    bool                 `json:"consumed,omitempty"`
-	ToolStatus  string               `json:"tool_status,omitempty"`
-	Truncated   bool                 `json:"truncated,omitempty"`
-	Observation *Observation         `json:"observation,omitempty"`
+	// Live 标记本 run 产生的图片块；只有活跃图片才按块发送，历史图片降级为文本引用。
+	// 不落库，进程重启后历史图片自然全部按引用发送。
+	Live        bool         `json:"-"`
+	ToolStatus  string       `json:"tool_status,omitempty"`
+	Truncated   bool         `json:"truncated,omitempty"`
+	Observation *Observation `json:"observation,omitempty"`
 }
 
 // ToolCall 只在原生声明尚未压缩时保留参数与配对 ID；Intent 是原调用的本地说明。

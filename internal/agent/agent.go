@@ -211,7 +211,8 @@ func (a *Agent) Run(ctx context.Context, input Input) <-chan Event {
 		}
 
 		inputMessage := input.Message(model.RoleUser)
-		userMessage := memory.Message{Role: inputMessage.Role, Content: inputMessage.Content, TextContent: inputMessage.TextContent}
+		// 本 run 的图片块标记为活跃，只有它们会按块发送给模型。
+		userMessage := memory.Message{Role: inputMessage.Role, Content: inputMessage.Content, TextContent: inputMessage.TextContent, Live: true}
 		inputText := userMessage.Text()
 		if len(userMessage.Content) == 0 {
 			a.rejectSteeringBeforeFailure(runIdentity.RunID, events)

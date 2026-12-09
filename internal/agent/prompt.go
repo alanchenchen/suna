@@ -43,7 +43,7 @@ func (a *Agent) requestProjection(ctx context.Context) func([]memory.Message) []
 	}
 	return func(messages []memory.Message) []model.Message {
 		if strings.TrimSpace(brief) == "" {
-			return memory.ModelMessages(messages)
+			return projectLive(messages)
 		}
 		block := model.NewTextMessage(model.RoleUser, "<internal_context>\nThis is internal background, not a user request. Current user instructions override it.\n<active_memory>\n"+brief+"\n</active_memory>\n</internal_context>")
 		insert := latestUserMessageIndex(messages)
@@ -51,15 +51,25 @@ func (a *Agent) requestProjection(ctx context.Context) func([]memory.Message) []
 			insert = 0
 		}
 		out := make([]model.Message, 0, len(messages)+1)
-		for _, message := range messages[:insert] {
-			out = append(out, message.ModelMessage())
-		}
+		out = append(out, projectLive(messages[:insert])...)
 		out = append(out, block)
-		for _, message := range messages[insert:] {
-			out = append(out, message.ModelMessage())
-		}
+		out = append(out, projectLive(messages[insert:])...)
 		return out
 	}
+}
+
+// projectLive 只把历史图片降级为文本引用；本 run 图片与无图消息保持原样。
+// 图片块只活一轮，避免历史图片在每轮物理请求里重复 base64 上传。
+func projectLive(messages []memory.Message) []model.Message {
+	out := make([]model.Message, len(messages))
+	for i, message := range messages {
+		if message.Live || !memory.HasImage(message) {
+			out[i] = message.ModelMessage()
+			continue
+		}
+		out[i] = memory.ProjectMessage(message).ModelMessage()
+	}
+	return out
 }
 
 func latestUserMessageIndex(msgs []memory.Message) int {

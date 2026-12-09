@@ -110,7 +110,7 @@ func (a *Agent) LoadSessionState(ctx context.Context) (SessionSnapshot, error) {
 		return SessionSnapshot{}, fmt.Errorf("session has unsaved results: %w", saveErr)
 	}
 	if state != nil {
-		return SessionSnapshot{Messages: memory.ProjectMessages(a.working.Messages()), Compacted: state.Summary() != ""}, nil
+		return SessionSnapshot{Messages: a.working.Messages(), Compacted: state.Summary() != ""}, nil
 	}
 	if a.stateStore == nil || a.sessionID == "" {
 		return SessionSnapshot{}, nil

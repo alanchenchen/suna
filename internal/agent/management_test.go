@@ -135,7 +135,7 @@ func TestFinishMemoryProjectsImagesWithoutCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	a, store := newCheckpointAgent(t)
 	ref := model.MediaRef{Kind: model.MediaAttachment, Name: "example.png", MimeType: "image/png"}
-	a.working.AddMessage(memory.Message{Role: model.RoleUser, Origin: memory.OriginUser, Content: []model.ContentBlock{{Type: model.ContentText, Text: "first"}, {Type: model.ContentImage, Media: &ref}, {Type: model.ContentText, Text: "last"}}})
+	a.working.AddMessage(memory.Message{Role: model.RoleUser, Origin: memory.OriginUser, Live: true, Content: []model.ContentBlock{{Type: model.ContentText, Text: "first"}, {Type: model.ContentImage, Media: &ref}, {Type: model.ContentText, Text: "last"}}})
 	if err := a.saveConversationState(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +143,10 @@ func TestFinishMemoryProjectsImagesWithoutCheckpoint(t *testing.T) {
 		t.Fatalf("current-run block type = %q, want image", got)
 	}
 	a.finishMemory()
-	if got := a.working.Messages()[0].Text(); got != "first\n[image: example.png, image/png, source=attachment:example.png]\nlast" {
-		t.Fatalf("finished projection = %q", got)
+	// 用户图片保留结构化内容块，只失去本 run 的发送资格。
+	finished := a.working.Messages()[0]
+	if finished.Live || len(finished.Content) != 3 || finished.Content[1].Type != model.ContentImage {
+		t.Fatalf("finished message = %#v, want structured image without Live", finished)
 	}
 	if got := checkpointWrites(t, store); got != 1 {
 		t.Fatalf("writes after RAM cleanup = %d, want 1", got)

@@ -40,8 +40,10 @@ func (s *SessionStateStore) Load(ctx context.Context, sessionID string) (*Sessio
 
 func (s *SessionStateStore) Save(ctx context.Context, sessionID, summary string, messages []Message) error {
 	// 直接编码到字符串，避免 Marshal 的字节副本再转换字符串，减少长历史检查点的大块分配。
+	// 落库保存结构化内容块：文本与图片的顺序是会话事实，投影只在请求与展示边界进行。
+	// 工具图片消息不落库，其引用已在对应 tool result 中。
 	var raw strings.Builder
-	err := json.NewEncoder(&raw).Encode(ProjectMessages(messages))
+	err := json.NewEncoder(&raw).Encode(DropToolImages(messages))
 	if err != nil {
 		return fmt.Errorf("encode session messages: %w", err)
 	}

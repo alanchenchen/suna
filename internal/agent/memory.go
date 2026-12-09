@@ -118,8 +118,9 @@ func (a *Agent) finishMemory() {
 	if a.working == nil {
 		return
 	}
-	// 当前 run 结束后才替换 RAM 图片；DB 检查点早已使用同一文字投影。
-	a.working.SetMessages(memory.ProjectMessages(a.working.Messages()))
+	// 当前 run 结束后丢弃工具图片消息并清空活跃标记；DB 检查点早已使用同一投影。
+	// 用户图片保留结构化内容块，只失去本 run 的发送资格。
+	a.working.SetMessages(memory.ClearLive(memory.DropToolImages(a.working.Messages())))
 }
 
 func (a *Agent) saveConversationState(ctx context.Context) error {
@@ -143,7 +144,7 @@ func (a *Agent) persistMemory(ctx context.Context, summary string, messages []me
 		return err
 	}
 	if a.sessionStore != nil {
-		a.sessionStore.SetMessageCount(saveCtx, a.sessionID, len(visibleMessagesForCount(messages)))
+		a.sessionStore.SetMessageCount(saveCtx, a.sessionID, len(visibleMessagesForCount(memory.DropToolImages(messages))))
 	}
 	return nil
 }
@@ -158,7 +159,7 @@ func (a *Agent) commitMemory(ctx context.Context, summary string, messages []mem
 func visibleMessagesForCount(messages []memory.Message) []memory.Message {
 	out := make([]memory.Message, 0, len(messages))
 	for _, m := range messages {
-		if (m.Role == model.RoleUser || m.Role == model.RoleAssistant) && (m.Text() != "" || m.Observation != nil) {
+		if (m.Role == model.RoleUser || m.Role == model.RoleAssistant) && (m.Text() != "" || m.Observation != nil || memory.HasImage(m)) {
 			out = append(out, m)
 		}
 	}

@@ -22,7 +22,8 @@ func TestSessionStatePreservesOrderedToolsAndMedia(t *testing.T) {
 	}
 	states := NewSessionStateStore(store.DB())
 	messages := toolHistory()
-	messages = append(messages, Message{Role: model.RoleUser, Origin: OriginTool, Content: []model.ContentBlock{{Type: model.ContentText, Text: "before"}, {Type: model.ContentImage, Media: &model.MediaRef{Kind: model.MediaPath, Path: "example.png", Name: "example.png"}}, {Type: model.ContentText, Text: "after"}}})
+	// 用户图片保留结构化内容块，顺序与块类型不因落库改变。
+	messages = append(messages, Message{Role: model.RoleUser, Origin: OriginUser, Content: []model.ContentBlock{{Type: model.ContentText, Text: "before"}, {Type: model.ContentImage, Media: &model.MediaRef{Kind: model.MediaPath, Path: "example.png", Name: "example.png"}}, {Type: model.ContentText, Text: "after"}}})
 	if err = states.Save(context.Background(), "s", "summary", messages); err != nil {
 		t.Fatal(err)
 	}
@@ -33,9 +34,9 @@ func TestSessionStatePreservesOrderedToolsAndMedia(t *testing.T) {
 	if len(got.Messages) != len(messages) || got.Messages[3].ToolStatus != "failed" || len(got.Messages[1].ToolCalls) != 2 {
 		t.Fatalf("got state=%#v", got)
 	}
-	text := got.Messages[len(got.Messages)-1].Text()
-	if !strings.Contains(text, "before\n[image:") || !strings.HasSuffix(text, "after") {
-		t.Fatalf("got media=%q", text)
+	last := got.Messages[len(got.Messages)-1]
+	if len(last.Content) != 3 || last.Content[1].Type != model.ContentImage || last.Text() != "before\nafter" {
+		t.Fatalf("got media=%#v", last)
 	}
 	if messages[len(messages)-1].Content[1].Type != model.ContentImage {
 		t.Fatal("projection modified original images")
@@ -62,7 +63,7 @@ func TestSessionStateEncodingMatchesProjectedHistory(t *testing.T) {
 		{name: "observation and escapes", messages: []Message{observed, NewTextMessage(model.RoleUser, "invalid UTF8: \xff")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			want, err := json.Marshal(ProjectMessages(tt.messages))
+			want, err := json.Marshal(DropToolImages(tt.messages))
 			if err != nil {
 				t.Fatal(err)
 			}
