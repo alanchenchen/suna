@@ -210,7 +210,7 @@ disabled / starting / active / error
 {"jsonrpc":"2.0","id":2,"method":"session.list","params":{"active_only":false}}
 ```
 
-`session.list` 是全局轻量 Session Catalog 的初始快照。客户端应缓存返回的 `SessionInfo`，并在整个连接生命周期内用 `session.updated` 增量更新 metadata、`status` 与 `client_count`；不要仅依赖首次 list 结果判断 active session。
+`session.list` 是全局轻量 Session Catalog 的初始快照。客户端应缓存返回的 `SessionInfo`，并在整个连接生命周期内用 `session.updated` 增量更新 metadata、`status` 与 `client_count`，用 `session.deleted` 移除已删除会话；不要仅依赖首次 list 结果判断 active session。
 
 ### 5.3 创建 session
 
@@ -259,6 +259,7 @@ Attach response 中的 `current_run`、`run_id`、`assistant_buffer` 与 `reason
 | `agent.guard_confirm` | 展示安全确认，并由允许回复的 client 决策。 |
 | `agent.interaction_resolved` | 移除对应 AskUser / Guard UI。 |
 | `session.updated` | 合并全局 Session Catalog 中的 metadata、`status` 与 `client_count`；该通知会发送给所有已完成握手的客户端，包括未 attach 目标 session 的客户端。 |
+| `session.deleted` | 从本地 Session Catalog 移除该 `session_id`；删除后会话记录已不存在，`session.updated` 无法表达。 |
 | `session.compact_state` | 按 `compact_id` 合并后台准备、就绪、采用和终态；只有 `applied` 才更新释放空间，普通后台不占用前台 busy。 |
 | `session.user_message` | 追加正式 user turn；运行中消息只有在 `applied` 后才由此进入 transcript。 |
 

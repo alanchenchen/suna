@@ -152,7 +152,7 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 
 `mcp.list` 与 `mcp.updated` 采用相同的 snapshot + delta 语义。MCP server 的 `state` 只能是 `disabled / starting / active / error`；daemon core ready 不等待 MCP，只有 `active` server 的工具进入模型 Tool Catalog。多个 server 短时间完成时，Agent 会合并刷新目录，并在目录发布完成后再发送 `active` 增量。
 
-`session.list` 与 `session.updated` 共同维护全局轻量 Session Catalog：连接建立后用 `session.list` 获取初始快照，之后用 `session.updated` 合并 metadata、`status` 与 `client_count` 变化。详细 agent 事件仍只发送给已 attach 目标 session 的客户端。
+`session.list` 与 `session.updated` 共同维护全局轻量 Session Catalog：连接建立后用 `session.list` 获取初始快照，之后用 `session.updated` 合并 metadata、`status` 与 `client_count` 变化，用 `session.deleted` 移除已删除会话。详细 agent 事件仍只发送给已 attach 目标 session 的客户端。
 
 #### Notification 字段参考
 
@@ -243,6 +243,7 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | | | `client_msg_id` | string? | 客户端幂等 ID。 | 与本地请求关联。 |
 | | | `parts` | array? | 消息内容 parts（`type` / `text` / `source`）。 | 展示用户消息；**直接发送时本连接不会收到**（发送方应本地渲染）；steering applied 时所有 attached 客户端都会收到。 |
 | `session.updated` | 全局 | `session` | object | `SessionInfo`：`id` / `title` / `cwd` / `model_ref` / `message_count` / `created_at` / `updated_at` / `last_attached_at` / `status` / `client_count`。 | 按 `id` 合并 metadata、`status` 与 `client_count`。 |
+| `session.deleted` | 全局 | `session_id` | string | 已删除的 session ID。 | 从本地 Session Catalog 移除；`session.updated` 无法表达删除。 |
 | `session.compact_state` | session | `session_id` | string | 事件归属 session。 | 按 session 路由。 |
 | | | `compact_id` | string | 候选／本次手动操作的关联 ID。 | 按 ID 合并，终态不被迟到进度覆盖。 |
 | | | `kind` | string? | `tools` / `history` / `mixed`；尚未选到来源时可缺省。准备时表示计划范围，`applied` 表示实际采用范围；`mixed` 指历史头部与头部之外的独立工具替换。 | 展示一次整体操作与成果；未知值使用通用文案，不默认为工具摘要。 |

@@ -229,6 +229,11 @@ type SessionDeleteResult struct {
 	Deleted bool `json:"deleted"`
 }
 
+// SessionDeletedParams 只携带被删除的 session ID；客户端本地已有缓存，按 ID 移除即可。
+type SessionDeletedParams struct {
+	SessionID string `json:"session_id"`
+}
+
 type SnapshotMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`

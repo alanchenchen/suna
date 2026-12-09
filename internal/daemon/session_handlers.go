@@ -117,5 +117,7 @@ func (s *service) handleSessionDelete(ctx context.Context, req protocol.Request)
 	if err := s.daemon.sessions.delete(ctx, req.ConnID, params.SessionID); err != nil {
 		return nil, protocol.InternalError(err.Error())
 	}
+	// 删除后会话记录已不存在，session.updated 无法表达，必须用专用通知让其它客户端移除。
+	s.daemon.BroadcastToAll(ctx, protocol.NotifySessionDeleted, protocol.SessionDeletedParams{SessionID: params.SessionID})
 	return protocol.SessionDeleteResult{Deleted: true}, nil
 }

@@ -63,6 +63,7 @@ var runtimeCatalogNotifications = []string{
 	NotifyMCPUpdated,
 	NotifyMemoryState,
 	NotifyCompactState,
+	NotifySessionDeleted,
 	NotifySessionUpdated,
 	NotifySessionUserMessage,
 	NotifySkillLoad,

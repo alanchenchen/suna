@@ -73,6 +73,7 @@ const (
 	NotifySteering            = "agent.steering"
 	NotifySessionUserMessage  = "session.user_message"
 	NotifySessionUpdated      = "session.updated"
+	NotifySessionDeleted      = "session.deleted"
 	NotifyUsage               = "agent.usage"
 	NotifyToolStart           = "agent.tool_start"
 	NotifyToolGuard           = "agent.tool_guard"

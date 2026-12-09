@@ -47,7 +47,8 @@ func TestRuntimeCatalogCoversAllPublicNotifications(t *testing.T) {
 	}
 	for _, notification := range []string{
 		NotifyAgentDelta, NotifyAgentRun, NotifySteering, NotifySessionUserMessage,
-		NotifySessionUpdated, NotifyUsage, NotifyToolStart, NotifyToolGuard,
+		NotifySessionUpdated, NotifySessionDeleted,
+		NotifyUsage, NotifyToolStart, NotifyToolGuard,
 		NotifyToolEnd, NotifyAskUser, NotifyGuardConfirm, NotifyInteractionResolved,
 		NotifyMCPUpdated, NotifyConfigState, NotifyConfigModelsResult,
 		NotifyCompactState, NotifyMemoryState, NotifySkillLoad, NotifySkillReview,
