@@ -31,6 +31,13 @@ func TestReadImageLoadsLocalPath(t *testing.T) {
 	if img.Media.Kind != model.MediaPath || img.Media.Path == "" {
 		t.Fatalf("Media = %+v, want resolved local path", img.Media)
 	}
+	images, ok := result.Metadata["images"].([]model.MediaRef)
+	if !ok || len(images) != 1 || images[0].Path != img.Media.Path {
+		t.Fatalf("Metadata[images] = %#v, want MediaRef for loaded image", result.Metadata["images"])
+	}
+	if got := result.Metadata["kind"]; got != "image_loaded" {
+		t.Fatalf("Metadata[kind] = %#v, want image_loaded", got)
+	}
 }
 
 func TestReadImageLoadsAttachmentRef(t *testing.T) {

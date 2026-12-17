@@ -41,6 +41,20 @@ func (g *Guard) checkWorkspaceWithAnalysis(ctx context.Context, tool string, par
 	case "readfile", "listdir", "writefile", "editfile", "search":
 		path, _ := params["path"].(string)
 		return g.checkWorkspacePath(tool, "path", path, g.workspace)
+	case "read_image":
+		// 只有本地路径受 workspace 约束；URL 与 attachment 引用不是本地路径语义。
+		source, _ := params["source"].(string)
+		source = strings.TrimSpace(source)
+		lower := strings.ToLower(source)
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "attachment:") {
+			return false, "", ""
+		}
+		// 与 read_image 一致：相对路径按当前执行上下文 CWD 解析。
+		cwd, err := tools.EffectiveCWD(ctx, "")
+		if err != nil {
+			return true, fmt.Sprintf("workspace boundary: cannot resolve read_image.source: %v", err), "workspace_unavailable"
+		}
+		return g.checkWorkspacePath(tool, "source", source, cwd)
 	case "filesystem":
 		path, _ := params["path"].(string)
 		if blocked, reason, auditReason := g.checkWorkspacePath(tool, "path", path, g.workspace); blocked {

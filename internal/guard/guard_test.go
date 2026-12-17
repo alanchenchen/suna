@@ -211,6 +211,24 @@ func TestWorkspaceAllowsFileToolsInsideRoot(t *testing.T) {
 	}
 }
 
+func TestWorkspaceAppliesToLocalReadImageSources(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	g := NewGuardWithConfigModeAndWorkspace(nil, "test", ModeAuto, root, nil, nil, nil, nil)
+	ctx := tools.WithExecutionContext(context.Background(), tools.ExecutionContext{CWD: root})
+
+	outsideResult := g.Check(ctx, "read_image", map[string]any{"source": filepath.Join(outside, "shot.png")})
+	if outsideResult.Decision != Reject || outsideResult.Audit != "workspace_reject" {
+		t.Fatalf("outside source decision/audit = %s/%q, want reject/workspace_reject", outsideResult.Decision, outsideResult.Audit)
+	}
+	for _, source := range []string{"shot.png", "attachment:sha256-abc.png", "https://example.com/a.png"} {
+		result := g.Check(ctx, "read_image", map[string]any{"source": source})
+		if result.Decision == Reject {
+			t.Fatalf("source %q decision = %s, want approve; reason=%q", source, result.Decision, result.Reason)
+		}
+	}
+}
+
 func TestGuardBlockedRulesApplyToReadToolsAndHTTP(t *testing.T) {
 	g := NewGuardWithConfigModeAndWorkspace(nil, "test", ModeAuto, "", []string{`secret`, `169\.254\.169\.254`}, []string{"blocked target", "blocked metadata"}, nil, nil)
 

@@ -46,6 +46,11 @@ func (ReadImage) Execute(ctx context.Context, params map[string]any) tools.Resul
 	return tools.Result{
 		Content: summary,
 		Images:  []model.ContentBlock{{Type: model.ContentImage, Media: &validated}},
+		// metadata 经 tool_end 透传给客户端渲染缩略图；MediaRef 与协议 AttachmentRef 同形。
+		Metadata: map[string]any{
+			"kind":   "image_loaded",
+			"images": []model.MediaRef{validated},
+		},
 	}
 }
 

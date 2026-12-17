@@ -97,6 +97,7 @@ Suna 把“业务编排”和“模型调用循环”分开：
 - **历史可达**：摘要中的 `source` 是 read_image 的可读回引用（attachment 用文件名、path/url 用原始位置）；恢复会话时 daemon 按内容块产出结构化 `parts`，UI 直接渲染图片分片，模型侧摘要文本不变。
 - **subtask**：`read_image` 是 builtin，`CanGrantToSubtask` 自动放行；主 Agent 在 task 中写明 source 并授权工具，子任务即可自行读图。
 - **Guard**：默认走 Guard（与全部 builtin 一致），`isReadOnlyCall` 已收录为只读操作，readonly 模式自动放行。
+- **结果元数据**：`tools.Result.Metadata` 带 `kind="image_loaded"` 与 `images=[MediaRef]`，随 `agent.tool_end.metadata` 透传给客户端渲染缩略图。
 
 ## Guard 和 Workspace
 

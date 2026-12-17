@@ -219,7 +219,7 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | | | `error` | bool? | 工具是否执行失败。 | 展示失败样式。 |
 | | | `result_truncated` | bool? | `result` 是否被截断。 | 截断时提示。 |
 | | | `result_bytes` | int? | 原始结果字节数。 | 展示原始大小。 |
-| | | `metadata` | object? | 工具附加元数据（如 exec 退出码）。 | 按需展示。 |
+| | | `metadata` | object? | 工具附加元数据（如 exec 退出码；`read_image` 为 `{kind:"image_loaded", images:[AttachmentRef...]}`）。 | 按需展示。 |
 | `agent.ask_user` | session | `session_id` | string? | 事件归属 session。 | 多 session 客户端据此路由。 |
 | | | `id` | string | 交互 ID。 | 回复 `agent.askReply` 时回传。 |
 | | | `question` | string | 问题文本。 | 展示问题。 |
