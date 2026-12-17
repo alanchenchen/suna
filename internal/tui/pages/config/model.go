@@ -67,6 +67,7 @@ type ProviderFormValues struct {
 	MaxOutputTokens string
 	Strengths       string
 	SubtaskFor      string
+	Temperature     string
 }
 
 type ModelConfig struct {
@@ -77,6 +78,7 @@ type ModelConfig struct {
 	BaseURL         string
 	ContextWindow   int
 	MaxOutputTokens int
+	Temperature     *float64
 	Strengths       []string
 	SubtaskFor      []string
 	Reasoning       map[string]any
@@ -159,4 +161,17 @@ func ParsePositiveInt(s string) int {
 		return 0
 	}
 	return n
+}
+
+// ParseOptionalFloat 将空串视为未配置（nil），否则解析为 float64；非法输入由表单校验拦截。
+func ParseOptionalFloat(s string) *float64 {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	n, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return nil
+	}
+	return &n
 }

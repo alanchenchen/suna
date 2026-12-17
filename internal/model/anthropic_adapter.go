@@ -74,12 +74,10 @@ func (p *AnthropicAdapter) Complete(ctx context.Context, req CompletionRequest) 
 	if len(tools) > 0 {
 		params.Tools = tools
 	}
-	hasThinking := anthropicReasoningHasThinking(req.Reasoning)
-	sendTemperature := !hasThinking && req.Temperature != nil
-	if sendTemperature {
+	if req.Temperature != nil {
 		params.Temperature = anthropic.Float(*req.Temperature)
 	}
-	opts, err := anthropicReasoningFieldOptions(req.Reasoning, anthropicGeneratedKeys(sendTemperature))
+	opts, err := anthropicReasoningFieldOptions(req.Reasoning, anthropicGeneratedKeys())
 	if err != nil {
 		return nil, err
 	}
@@ -168,20 +166,8 @@ func (p *AnthropicAdapter) Complete(ctx context.Context, req CompletionRequest) 
 	return ch, nil
 }
 
-func anthropicGeneratedKeys(hasTemperature bool) map[string]bool {
-	generated := map[string]bool{"model": true, "max_tokens": true, "messages": true, "system": true, "tools": true, "stream": true}
-	if hasTemperature {
-		generated["temperature"] = true
-	}
-	return generated
-}
-
-func anthropicReasoningHasThinking(reasoning map[string]any) bool {
-	if len(reasoning) == 0 {
-		return false
-	}
-	_, ok := reasoning["thinking"]
-	return ok
+func anthropicGeneratedKeys() map[string]bool {
+	return map[string]bool{"model": true, "max_tokens": true, "messages": true, "system": true, "tools": true, "stream": true, "temperature": true}
 }
 
 type anthropicToolCallAccum struct {

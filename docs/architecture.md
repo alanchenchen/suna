@@ -89,7 +89,7 @@ TUI 重构或 UI 交互调整不应改变 daemon 的业务语义。
 
 - Agent 负责任务决策、上下文管理、Guard 编排和工具执行入口；session 相关请求必须传递当前 session runtime 的显式 `ModelBinding`。
 - Runner 执行模型流式调用和工具调用循环，只依赖 Agent 提供的 tool schema、executor 和 binding。
-- `internal/model.Router` 维护全局模型 provider/config registry，按 model ref 创建 binding，不拥有“当前模型”；`ModelBinding` 是一次显式模型选择的不可变快照，统一承载 provider、模型配置、限流、reasoning 注入、日志和调用校验。Guard、Skill、compact 等辅助调用复用同一 binding，禁止隐式回退到 `active_model`。
+- `internal/model.Router` 维护全局模型 provider/config registry，按 model ref 创建 binding，不拥有“当前模型”；`ModelBinding` 是一次显式模型选择的不可变快照，统一承载 provider、模型配置、限流、reasoning 与 temperature 注入、日志和调用校验。Guard、Skill、compact 等辅助调用复用同一 binding，禁止隐式回退到 `active_model`。
 - `internal/tools` 是统一工具目录和执行路由，所有模型可见工具都应通过 Provider 注册到 `tools.Manager`。
 - `internal/tools/builtin` 提供本地内置工具，`internal/tools/skilltools` 适配 Skill Runtime，`internal/tools/agenttools` 适配 `askuser` / `spawn` 这类 Agent runtime 工具，`internal/tools/mcptools` 将已连接的 MCP tools 适配为模型可见工具。
 - `internal/mcp` 管理 MCP server 的异步并行启动、generation/cancel、stdio transport、JSON-RPC、tools/list 和 tools/call；Agent 集成层对短时间内完成的 MCP 做约 200ms Tool Catalog 合并刷新，目录原子发布后才对外通知 `active`。当前只承诺 tools-only 的基础 MCP，不支持 resources、prompts、sampling、OAuth 或 sandbox。

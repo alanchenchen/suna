@@ -78,7 +78,7 @@ TUI 仍依赖 Bubble Tea/Bubbles 负责 terminal renderer、alt screen、mouse/k
 
 模型 ref 为 `<provider>/<model>`。`provider` 用于厂商/凭证命名空间和匹配 `credentials.toml` 中的 API Key 分组，不再决定请求协议。
 
-`models.reasoning` 是 Suna 对各模型协议“思考/推理强度相关参数”的统一抽象入口：provider 会把它映射/注入到对应协议请求体，Suna 只检查不要覆盖已经生成的核心字段。TUI preset 只负责生成这份 map，provider 不解析 preset 的业务含义。
+`models.reasoning` 是 Suna 对各模型协议“思考/推理强度相关参数”的统一抽象入口：provider 会把它映射/注入到对应协议请求体，Suna 只检查不要覆盖已经生成的核心字段。TUI preset 只负责生成这份 map，provider 不解析 preset 的业务含义。`models.temperature` 是模型级采样配置，由 `ModelBinding` 注入到该模型的所有未显式指定 temperature 的请求。
 
 LLM 请求使用按场景维护的 idle timeout，而不是任务总时长 timeout。Runner 内的主对话、工具调用前后请求和 subtask 内部请求默认按普通流式响应等待 120 秒；如果实际收到 provider 归一化后的 `ReasoningContent` chunk，本次请求会升级为 30 分钟 idle timeout。这个判断基于 LLM stream 实际返回类型，不基于 `models.reasoning` 配置或模型名。compact、Guard Smart Review、Skill LLM Review、记忆整理等不走 Runner 的单独 LLM 请求使用固定 idle timeout。
 

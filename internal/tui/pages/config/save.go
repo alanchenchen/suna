@@ -20,6 +20,7 @@ func (m Model) BuildProviderSave(v ProviderFormValues, existingReasoning map[str
 			BaseURL:         v.Endpoint,
 			ContextWindow:   ParsePositiveInt(v.ContextWindow),
 			MaxOutputTokens: ParsePositiveInt(v.MaxOutputTokens),
+			Temperature:     ParseOptionalFloat(v.Temperature),
 			Strengths:       SplitCSV(v.Strengths),
 			SubtaskFor:      SplitCSV(v.SubtaskFor),
 			Reasoning:       existingReasoning,

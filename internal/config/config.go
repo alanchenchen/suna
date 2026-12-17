@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -38,6 +39,7 @@ func (c *Config) Clone() *Config {
 		cp.Models[i].Reasoning = cloneMap(cp.Models[i].Reasoning)
 		cp.Models[i].Strengths = append([]string(nil), cp.Models[i].Strengths...)
 		cp.Models[i].SubtaskFor = append([]string(nil), cp.Models[i].SubtaskFor...)
+		cp.Models[i].Temperature = cloneFloat64Ptr(cp.Models[i].Temperature)
 	}
 	cp.Guard.Blocked = append([]GuardRule(nil), c.Guard.Blocked...)
 	cp.Guard.Allowed = append([]GuardAllowRule(nil), c.Guard.Allowed...)
@@ -56,6 +58,14 @@ func cloneMap(in map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+func cloneFloat64Ptr(in *float64) *float64 {
+	if in == nil {
+		return nil
+	}
+	value := *in
+	return &value
 }
 
 func cloneSkillRecords(in map[string]skill.Record) map[string]skill.Record {
@@ -132,6 +142,7 @@ type ModelConfig struct {
 	MaxOutputTokens int            `toml:"max_output_tokens,omitempty"`
 	Strengths       []string       `toml:"strengths,omitempty"`
 	SubtaskFor      []string       `toml:"subtask_for,omitempty"`
+	Temperature     *float64       `toml:"temperature,omitempty"`
 	Reasoning       map[string]any `toml:"reasoning,omitempty"`
 	APIKey          string         `toml:"-"`
 }
@@ -154,6 +165,7 @@ type modelConfigTOML struct {
 	MaxOutputTokens int             `toml:"max_output_tokens,omitempty"`
 	Strengths       []string        `toml:"strengths,omitempty"`
 	SubtaskFor      []string        `toml:"subtask_for,omitempty"`
+	Temperature     *float64        `toml:"temperature,omitempty"`
 	Reasoning       inlineTOMLTable `toml:"reasoning,omitempty"`
 }
 
@@ -268,6 +280,12 @@ func (c *Config) ValidateModelLimits() error {
 		if mc.MaxOutputTokens >= mc.ContextWindow {
 			return fmt.Errorf("model %q max_output_tokens must be smaller than context_window", mc.Ref())
 		}
+		if mc.Temperature != nil {
+			t := *mc.Temperature
+			if math.IsNaN(t) || math.IsInf(t, 0) || t < 0 || t > MaxTemperature(mc.ProtocolOrDefault()) {
+				return fmt.Errorf("model %q temperature must be between 0 and %g", mc.Ref(), MaxTemperature(mc.ProtocolOrDefault()))
+			}
+		}
 	}
 	return nil
 }
@@ -355,6 +373,7 @@ func (c *Config) tomlView() configTOML {
 			MaxOutputTokens: mc.MaxOutputTokens,
 			Strengths:       mc.Strengths,
 			SubtaskFor:      mc.SubtaskFor,
+			Temperature:     mc.Temperature,
 			Reasoning:       inlineTOMLTable(mc.Reasoning),
 		})
 	}

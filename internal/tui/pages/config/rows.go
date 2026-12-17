@@ -2,6 +2,7 @@ package config
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	coreconfig "github.com/alanchenchen/suna/internal/config"
@@ -154,6 +155,7 @@ func (m *Model) DetailRows(deps RowsDeps) []Row {
 		Row{"info", "", deps.Tr("tui.config.provider.model"), mc.Model},
 		Row{"info", "", deps.Tr("tui.config.provider.context_window"), deps.ContextDisplay(mc)},
 		Row{"info", "", deps.Tr("tui.config.provider.max_output_tokens"), deps.MaxOutputDisplay(mc)},
+		Row{"info", "", deps.Tr("tui.config.provider.temperature"), temperatureDisplay(mc, deps.Tr)},
 		Row{"info", "", deps.Tr("tui.config.reasoning"), deps.ReasoningDisplay(mc)},
 		Row{"info", "", deps.Tr("tui.config.provider.subtask_for"), subtaskForDisplay(mc, deps.Tr)},
 		Row{"info", "", "", ""},
@@ -192,6 +194,13 @@ func subtaskForDisplay(mc ModelConfig, tr func(string) string) string {
 		return tr("tui.config.subtask_for_all")
 	}
 	return strings.Join(mc.SubtaskFor, ", ")
+}
+
+func temperatureDisplay(mc ModelConfig, tr func(string) string) string {
+	if mc.Temperature == nil {
+		return tr("tui.config.temperature_default")
+	}
+	return strconv.FormatFloat(*mc.Temperature, 'f', -1, 64)
 }
 
 func (m *Model) EnsureCursor(rows []Row) {

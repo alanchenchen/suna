@@ -284,7 +284,7 @@ Feature 名称一经公开，其语义保持不变。新增能力增加新的稳
 
 `config.set` 通过 `action` 字段选择操作：`upsert_model`（创建或更新模型）、`delete_model`（删除模型）、`activate_model`（切换默认模型）、`update_general`（更新 locale/theme/guard_mode/workspace）。
 
-`upsert_model` 使用字段 presence 更新已有模型：`model` 中缺失的可选字段保持原值，显式值才会覆盖。`auth_mode="default"` 恢复协议默认；`strengths=[]`、`subtask_for=[]` 和 `reasoning={}` 分别显式清空对应配置。创建新模型时，必填字段仍按现有规则校验，缺失的可选字段使用 Runtime 默认值。客户端不应为了修改单个字段而回写自己不理解的默认值。
+`upsert_model` 使用字段 presence 更新已有模型：`model` 中缺失的可选字段保持原值，显式值才会覆盖。`auth_mode="default"` 恢复协议默认；`strengths=[]`、`subtask_for=[]` 和 `reasoning={}` 分别显式清空对应配置；`temperature=null` 显式清空该配置，省略则保持原值。创建新模型时，必填字段仍按现有规则校验，缺失的可选字段使用 Runtime 默认值。客户端不应为了修改单个字段而回写自己不理解的默认值。
 
 与凭证相关的可选字段：`api_key` 配合 `upsert_model` 为 `model.provider` 写入 API Key（Key 按 provider 存储并共享给同 provider 的所有模型）；`delete_api_key` 配合 `delete_model` 删除该 provider 的 API Key，仅当删除后没有其他模型仍引用该 provider 时生效。`config.get` 返回的每个模型条目包含 `has_api_key` 和 `api_key_hint`；`api_key_hint` 是脱敏提示（如 `sk-••••abcd`），只用于展示，不是可用凭据，客户端不得回写。
 

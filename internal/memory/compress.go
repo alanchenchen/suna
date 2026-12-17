@@ -72,7 +72,7 @@ func (c *Compressor) Generate(ctx context.Context, binding *model.ModelBinding, 
 	if generationBudget < plan.OutputBudget {
 		return empty, nil, fmt.Errorf("compression request exceeds planned capacity")
 	}
-	request := model.CompletionRequest{Purpose: "compress", Invocation: invocation, Messages: []model.Message{model.NewTextMessage(model.RoleUser, text)}, MaxTokens: generationBudget, Temperature: model.Float64Ptr(0)}
+	request := model.CompletionRequest{Purpose: "compress", Invocation: invocation, Messages: []model.Message{model.NewTextMessage(model.RoleUser, text)}, MaxTokens: generationBudget}
 	chunks, err = binding.Complete(ctx, request)
 	if err != nil {
 		return empty, nil, err

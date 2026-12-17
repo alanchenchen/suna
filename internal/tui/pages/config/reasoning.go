@@ -201,6 +201,7 @@ func (m *Model) BuildReasoningSave(mc ModelConfig, reasoning map[string]any) pro
 			BaseURL:         mc.BaseURL,
 			ContextWindow:   mc.ContextWindow,
 			MaxOutputTokens: mc.MaxOutputTokens,
+			Temperature:     mc.Temperature,
 			Strengths:       mc.Strengths,
 			SubtaskFor:      mc.SubtaskFor,
 			Reasoning:       reasoning,

@@ -75,7 +75,7 @@ TUI 不应直接调用 `agent`、`runner`、`tools`、`guard`、`memory`、`skil
 - `adapter.go`：定义 Suna 统一模型请求、消息、工具调用、流式 `Chunk` 和 `Adapter` 接口；这里不能依赖任何具体 SDK。
 - `adapter_factory.go`：按 protocol 注册并创建 Adapter；Router 不直接依赖具体协议实现。
 - `router.go`：维护全局 adapter/config registry，按显式 model ref 创建 binding；不拥有“当前模型”。
-- `binding.go`：`ModelBinding` 是一次显式模型选择的不可变快照，统一承载 Adapter、配置、限流、reasoning 注入、LLM 日志和工具调用配对校验；Guard、Skill、compact 等辅助请求必须复用它。
+- `binding.go`：`ModelBinding` 是一次显式模型选择的不可变快照，统一承载 Adapter、配置、限流、reasoning 与 temperature 注入、LLM 日志和工具调用配对校验；Guard、Skill、compact 等辅助请求必须复用它。
 
 - `openai_chat_adapter.go`、`openai_responses_adapter.go`、`anthropic_adapter.go`：具体协议实现，只负责把 `CompletionRequest` 转成对应协议请求，并把流式响应归一为 `Chunk`。
 - `reasoning_fields.go`：公共 reasoning 字段校验/合并逻辑，不依赖 OpenAI、Anthropic 或其他 SDK。`models.reasoning` 是 Suna 对各协议“思考/推理强度相关参数”的统一抽象入口，Suna 只防止它覆盖 core 已生成字段。

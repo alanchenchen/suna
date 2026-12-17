@@ -66,7 +66,8 @@ func (r *Runner) Run(ctx context.Context, req Request) (Result, error) {
 		contextWindow := req.Binding.ContextWindow()
 		coef := r.calibrationCoefficient(modelRef)
 		calibrated := r.calibrationReady(modelRef)
-		completionReq := &model.CompletionRequest{Model: modelID, Purpose: req.Purpose, RequestID: uuid.NewString(), Invocation: req.Invocation, System: req.System, Tools: tools, MaxTokens: req.MaxTokens, Temperature: model.Float64Ptr(0.7)}
+		// 核心层不设置采样参数；temperature 由 ModelBinding 从模型配置注入。
+		completionReq := &model.CompletionRequest{Model: modelID, Purpose: req.Purpose, RequestID: uuid.NewString(), Invocation: req.Invocation, System: req.System, Tools: tools, MaxTokens: req.MaxTokens}
 		if req.AutoCompress {
 			q := CompactRequest{Binding: req.Binding, Invocation: req.Invocation, Working: req.Working, Request: *completionReq, Coefficient: coef, Calibrated: calibrated, Project: project, Commit: r.Hooks.CommitMemory, Usage: func(u *model.Usage) {
 				if r.UsageSink != nil {

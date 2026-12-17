@@ -61,6 +61,10 @@ func cloneModelConfig(model config.ModelConfig) config.ModelConfig {
 	model.Strengths = append([]string(nil), model.Strengths...)
 	model.SubtaskFor = append([]string(nil), model.SubtaskFor...)
 	model.Reasoning = cloneMap(model.Reasoning)
+	if model.Temperature != nil {
+		value := *model.Temperature
+		model.Temperature = &value
+	}
 	return model
 }
 
@@ -98,6 +102,14 @@ func applyModelConfig(model *config.ModelConfig, input protocol.ConfigModel) {
 	}
 	if input.Has(protocol.ConfigModelFieldReasoning) {
 		model.Reasoning = cloneMap(input.Reasoning)
+	}
+	if input.Has(protocol.ConfigModelFieldTemperature) {
+		if input.Temperature == nil {
+			model.Temperature = nil
+		} else {
+			value := *input.Temperature
+			model.Temperature = &value
+		}
 	}
 }
 

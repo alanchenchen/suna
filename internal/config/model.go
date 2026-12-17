@@ -82,6 +82,14 @@ func (mc ModelConfig) Ref() string { return mc.Provider + "/" + mc.Model }
 
 func (mc ModelConfig) ProtocolOrDefault() ModelProtocol { return NormalizeModelProtocol(mc.Protocol) }
 
+// MaxTemperature 返回协议允许的 temperature 上限：Anthropic Messages 为 0-1，OpenAI 系列协议为 0-2。
+func MaxTemperature(protocol ModelProtocol) float64 {
+	if NormalizeModelProtocol(protocol) == ModelProtocolAnthropic {
+		return 1
+	}
+	return 2
+}
+
 // AvailableAsSubtaskFor 判断当前模型是否应作为 activeRef 的子任务候选展示；
 // subtask_for 仅是可见性过滤器，不改变 strengths 或工具授权语义。
 func (mc ModelConfig) AvailableAsSubtaskFor(activeRef string) bool {

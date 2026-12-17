@@ -97,7 +97,7 @@ export PATH="$(go env GOPATH)/bin:$PATH"
 3. Fill in the model name, endpoint, API key, `context_window`, and `max_output_tokens` using the service's actual limits.
 4. Set the default model for new conversations, then start a conversation.
 
-Use `/config` for settings and `/model` to change only the current conversation's model. Changing the default model does not change existing sessions. See [Configuration](docs/configuration.md) for `strengths`, `subtask_for`, and reasoning settings.
+Use `/config` for settings and `/model` to change only the current conversation's model. Changing the default model does not change existing sessions. See [Configuration](docs/configuration.md) for `strengths`, `subtask_for`, `temperature`, and reasoning settings.
 
 Themes can be changed from Config → General → Theme. The built-in `default` theme adapts to your terminal background; custom themes are read from `~/.suna/themes/*.toml`. See [Themes](docs/themes.md).
 

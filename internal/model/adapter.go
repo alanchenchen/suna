@@ -147,6 +147,7 @@ type CompletionRequest struct {
 	Tools        []ToolDef `json:"tools,omitempty"`
 	MaxTokens    int       `json:"max_tokens,omitempty"`
 	// Temperature 为 nil 时由调用方不发送该参数；非 nil 时（包括 0）必须原样传给 provider。
+	// ModelBinding 会把模型配置的 temperature 注入到所有未显式指定的请求。
 	Temperature *float64       `json:"temperature,omitempty"`
 	Reasoning   map[string]any `json:"reasoning,omitempty"`
 }

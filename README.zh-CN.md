@@ -97,7 +97,7 @@ export PATH="$(go env GOPATH)/bin:$PATH"
 3. 按服务的真实限制填写模型名、Endpoint、API Key、`context_window` 和 `max_output_tokens`。
 4. 设置新会话默认模型，然后开始对话。
 
-通过 `/config` 修改设置，通过 `/model` 只切换当前会话模型。修改默认模型不会改变已有会话。`strengths`、`subtask_for` 和推理参数见[配置说明](docs/configuration.md)。
+通过 `/config` 修改设置，通过 `/model` 只切换当前会话模型。修改默认模型不会改变已有会话。`strengths`、`subtask_for`、`temperature` 和推理参数见[配置说明](docs/configuration.md)。
 
 主题可在 **配置 → 通用 → 主题** 中切换。内置 `default` 主题按终端背景自动适配，自定义主题从 `~/.suna/themes/*.toml` 读取。详见[主题](docs/themes.md)。
 

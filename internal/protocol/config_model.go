@@ -16,6 +16,7 @@ const (
 	ConfigModelFieldStrengths
 	ConfigModelFieldSubtaskFor
 	ConfigModelFieldReasoning
+	ConfigModelFieldTemperature
 )
 
 var configModelFields = map[string]ConfigModelField{
@@ -24,6 +25,7 @@ var configModelFields = map[string]ConfigModelField{
 	"base_url": ConfigModelFieldBaseURL, "context_window": ConfigModelFieldContextWindow,
 	"max_output_tokens": ConfigModelFieldMaxOutputTokens, "strengths": ConfigModelFieldStrengths,
 	"subtask_for": ConfigModelFieldSubtaskFor, "reasoning": ConfigModelFieldReasoning,
+	"temperature": ConfigModelFieldTemperature,
 }
 
 // ConfigModel 同时承载配置完整快照和 upsert_model 输入。
@@ -39,7 +41,9 @@ type ConfigModel struct {
 	Strengths       []string       `json:"strengths"`
 	SubtaskFor      []string       `json:"subtask_for"`
 	Reasoning       map[string]any `json:"reasoning"`
-	HasAPIKey       bool           `json:"has_api_key,omitempty"`
+	// Temperature 为 nil 时序列化为 null：config.get 快照会带 null，upsert_model 显式 null 表示清空，省略字段则保持原值。
+	Temperature *float64 `json:"temperature"`
+	HasAPIKey   bool     `json:"has_api_key,omitempty"`
 	// APIKeyHint 是脱敏后的 key 提示（如 sk-••••abcd），只用于展示；
 	// 响应专有字段，不参与 upsert_model 的 presence 语义，客户端不应回写。
 	APIKeyHint string `json:"api_key_hint,omitempty"`

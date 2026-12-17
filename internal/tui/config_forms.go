@@ -139,6 +139,7 @@ func (t *TUI) providerFormLabels() tuiconfig.ProviderFormLabels {
 		Endpoint:        t.tr("tui.config.provider.endpoint"),
 		ContextWindow:   t.tr("tui.config.provider.context_window"),
 		MaxOutputTokens: t.tr("tui.config.provider.max_output_tokens"),
+		Temperature:     t.tr("tui.config.provider.temperature"),
 		Strengths:       t.tr("tui.config.provider.strengths"),
 		SubtaskFor:      t.tr("tui.config.provider.subtask_for"),
 		StrengthsHint:   t.tr("tui.config.strengths_placeholder"),
@@ -279,6 +280,7 @@ func (t *TUI) validateProviderForm(v tuiconfig.ProviderFormValues) error {
 		InvalidEndpoint:        t.tr("tui.error.invalid_endpoint"),
 		InvalidContextWindow:   t.tr("tui.error.invalid_context_window"),
 		InvalidMaxOutputTokens: t.tr("tui.error.invalid_max_output_tokens"),
+		InvalidTemperature:     t.tr("tui.error.invalid_temperature"),
 		InvalidProtocol:        t.tr("tui.error.invalid_protocol"),
 		InvalidProvider:        t.tr("tui.error.invalid_provider"),
 	})

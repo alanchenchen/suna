@@ -54,6 +54,10 @@ func cloneBindingConfig(mc config.ModelConfig) config.ModelConfig {
 	mc.Strengths = append([]string(nil), mc.Strengths...)
 	mc.SubtaskFor = append([]string(nil), mc.SubtaskFor...)
 	mc.Reasoning = cloneBindingOptions(mc.Reasoning)
+	if mc.Temperature != nil {
+		value := *mc.Temperature
+		mc.Temperature = &value
+	}
 	return mc
 }
 
@@ -118,6 +122,10 @@ func (b *ModelBinding) Complete(ctx context.Context, req CompletionRequest) (<-c
 	}
 	req.Model = b.modelID
 	ensureRequestID(&req)
+	// 模型配置了 temperature 时，该模型的所有请求默认携带；请求级显式值可覆盖。
+	if req.Temperature == nil && b.config.Temperature != nil {
+		req.Temperature = Float64Ptr(*b.config.Temperature)
+	}
 	if len(req.Reasoning) == 0 && len(b.config.Reasoning) > 0 {
 		req.Reasoning = cloneBindingOptions(b.config.Reasoning)
 	}

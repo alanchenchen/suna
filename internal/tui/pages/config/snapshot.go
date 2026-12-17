@@ -17,6 +17,7 @@ func SnapshotFromProtocol(p protocol.ConfigParams) []ModelConfig {
 			BaseURL:         cm.BaseURL,
 			ContextWindow:   cm.ContextWindow,
 			MaxOutputTokens: cm.MaxOutputTokens,
+			Temperature:     cm.Temperature,
 			Strengths:       cm.Strengths,
 			SubtaskFor:      cm.SubtaskFor,
 			Reasoning:       cm.Reasoning,

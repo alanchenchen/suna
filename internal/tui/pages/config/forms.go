@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -9,7 +10,7 @@ import (
 	coreconfig "github.com/alanchenchen/suna/internal/config"
 )
 
-const ProviderFormFieldCount = 10
+const ProviderFormFieldCount = 11
 
 const (
 	ProviderFormProviderIndex = iota
@@ -20,6 +21,7 @@ const (
 	ProviderFormEndpointIndex
 	ProviderFormContextWindowIndex
 	ProviderFormMaxOutputTokensIndex
+	ProviderFormTemperatureIndex
 	ProviderFormStrengthsIndex
 	ProviderFormSubtaskForIndex
 )
@@ -40,6 +42,7 @@ type ProviderFormLabels struct {
 	Endpoint        string
 	ContextWindow   string
 	MaxOutputTokens string
+	Temperature     string
 	Strengths       string
 	SubtaskFor      string
 	StrengthsHint   string
@@ -66,9 +69,9 @@ func (m *Model) OpenProviderModelForm(provider string) {
 }
 
 func (m *Model) ProviderFormSpec(labels ProviderFormLabels, mc *ModelConfig) ProviderFormSpec {
-	fieldLabels := []string{labels.Provider, labels.Protocol, labels.AuthMode, labels.Model, labels.APIKey, labels.Endpoint, labels.ContextWindow, labels.MaxOutputTokens, labels.Strengths, labels.SubtaskFor}
-	placeholders := []string{"Zhipu", "OpenAI Chat", "Default", "", "<API_KEY>", "https://api.example.com/v1", "128000", "8192", labels.StrengthsHint, labels.SubtaskForHint}
-	values := []string{"", string(coreconfig.ModelProtocolOpenAIChat), "", "", "", "", "", "", "", ""}
+	fieldLabels := []string{labels.Provider, labels.Protocol, labels.AuthMode, labels.Model, labels.APIKey, labels.Endpoint, labels.ContextWindow, labels.MaxOutputTokens, labels.Temperature, labels.Strengths, labels.SubtaskFor}
+	placeholders := []string{"Zhipu", "OpenAI Chat", "Default", "", "<API_KEY>", "https://api.example.com/v1", "128000", "8192", "0.7", labels.StrengthsHint, labels.SubtaskForHint}
+	values := []string{"", string(coreconfig.ModelProtocolOpenAIChat), "", "", "", "", "", "", "", "", ""}
 	if mc != nil {
 		values[ProviderFormProviderIndex] = mc.Provider
 		values[ProviderFormProtocolIndex] = string(coreconfig.NormalizeModelProtocol(mc.Protocol))
@@ -80,6 +83,9 @@ func (m *Model) ProviderFormSpec(labels ProviderFormLabels, mc *ModelConfig) Pro
 		}
 		if mc.MaxOutputTokens > 0 {
 			values[ProviderFormMaxOutputTokensIndex] = strconv.Itoa(mc.MaxOutputTokens)
+		}
+		if mc.Temperature != nil {
+			values[ProviderFormTemperatureIndex] = strconv.FormatFloat(*mc.Temperature, 'f', -1, 64)
 		}
 		values[ProviderFormStrengthsIndex] = strings.Join(mc.Strengths, ", ")
 		values[ProviderFormSubtaskForIndex] = strings.Join(mc.SubtaskFor, ", ")
@@ -109,6 +115,7 @@ func ProviderFormValuesFromStrings(values []string) ProviderFormValues {
 		Endpoint:        vals[ProviderFormEndpointIndex],
 		ContextWindow:   vals[ProviderFormContextWindowIndex],
 		MaxOutputTokens: vals[ProviderFormMaxOutputTokensIndex],
+		Temperature:     vals[ProviderFormTemperatureIndex],
 		Strengths:       vals[ProviderFormStrengthsIndex],
 		SubtaskFor:      vals[ProviderFormSubtaskForIndex],
 	}
@@ -121,6 +128,7 @@ type ProviderValidationLabels struct {
 	InvalidEndpoint        string
 	InvalidContextWindow   string
 	InvalidMaxOutputTokens string
+	InvalidTemperature     string
 	InvalidProtocol        string
 	InvalidProvider        string
 }
@@ -152,6 +160,12 @@ func ValidateProviderForm(v ProviderFormValues, setupMode bool, labels ProviderV
 	out, err := strconv.Atoi(v.MaxOutputTokens)
 	if err != nil || out <= 0 || out >= ctx {
 		return fmt.Errorf("%s", labels.InvalidMaxOutputTokens)
+	}
+	if v.Temperature != "" {
+		t, err := strconv.ParseFloat(v.Temperature, 64)
+		if err != nil || math.IsNaN(t) || math.IsInf(t, 0) || t < 0 || t > coreconfig.MaxTemperature(v.Protocol) {
+			return fmt.Errorf("%s", labels.InvalidTemperature)
+		}
 	}
 	return nil
 }

@@ -58,6 +58,8 @@ model = "gpt-4o-mini"
 base_url = "https://api.openai.com/v1"
 context_window = 128000
 max_output_tokens = 8192
+# 可选：该模型的所有请求默认携带的采样温度；省略时交给模型默认值。
+temperature = 0.7
 strengths = ["general", "fast", "multimodal"]
 # OpenAI Responses 风格 reasoning 扩展字段；不需要可省略。
 reasoning = { reasoning = { effort = "medium" } }
@@ -216,6 +218,7 @@ api_key = "<API_KEY>"
 | `models.base_url` | string | 是 | 无 | API endpoint。当前所有 provider 都要求显式配置，Suna 不依赖 SDK 默认地址。 |
 | `models.context_window` | int | 是 | 无 | 模型服务声明的总上下文窗口，按 `input + output` 理解；用于 status、usage 展示和 compact 预算。 |
 | `models.max_output_tokens` | int | 是 | 无 | 模型服务允许的最大单次输出；所有 LLM 请求默认使用该值作为输出预算，且必须小于 `context_window`。 |
+| `models.temperature` | float | 否 | 空 | 该模型所有请求默认携带的采样温度，范围 `0–2`（Anthropic 为 `0–1`）；省略时由模型默认值决定，不发送 `temperature`。 |
 | `models.strengths` | string[] | 否 | 空 | 模型能力描述，会给主 Agent 参考，用于选择 subtask 模型。 |
 | `models.subtask_for` | string[] | 否 | 空 | 子任务候选可见性过滤器；留空表示所有主 session 模型可用，非空时当前 session model ref 匹配任一 glob 才展示，模型始终可作为自己的子任务模型。`*` 不跨 `/`，`**` 可跨 `/`。写法见 [subtask_for 候选过滤写法](#subtask_for-候选过滤写法)。 |
 | `models.reasoning` | object | 否 | 空 | 透传到 provider 请求体的额外 reasoning/thinking 字段；Suna 不理解 preset，是否有效取决于上游。 |
@@ -323,9 +326,24 @@ Suna 会扣除输出预留、边界余量和估算安全垫，再规划可用输
 - 如果服务文档写的是 `400k context / 128k max output`，则填写 `context_window = 400000`、`max_output_tokens = 128000`。Suna 会先完整预留 128k 输出空间，再扣除 margin 和 estimator safety 规划 compact。
 - 如果某个服务只给出一个总上下文窗口，没有明确 max output，需要先查服务层默认/上限；不要随意留空。
 
+### temperature 写法
+
+`models.temperature` 是模型级采样配置：配置后该模型的主对话、Guard、Skill、compact、subtask 等所有请求都会默认带上该值；省略时不发送 `temperature`，由模型默认值决定。范围 `0–2`（Anthropic 为 `0–1`），超出范围会在配置加载/保存和 TUI 表单校验时被拒绝。
+
+```toml
+[[models]]
+provider = "openai"
+protocol = "openai_responses"
+model = "gpt-4o-mini"
+base_url = "https://api.openai.com/v1"
+context_window = 128000
+max_output_tokens = 8192
+temperature = 0.7
+```
+
 ### reasoning 写法
 
-`models.reasoning` 是 Suna 对各模型协议“思考/推理强度相关参数”的统一抽象入口。Provider 会把这些字段映射/注入到对应协议请求体；Suna 只检查不要覆盖它已经生成的字段，例如 `model`、`messages`、`tools`、`temperature` 等。
+`models.reasoning` 是 Suna 对各模型协议“思考/推理强度相关参数”的统一抽象入口。Provider 会把这些字段映射/注入到对应协议请求体；Suna 只检查不要覆盖它已经生成的字段，例如 `model`、`messages`、`tools` 等。
 
 推荐写成 inline table，便于和对应 `[[models]]` 绑定：
 
