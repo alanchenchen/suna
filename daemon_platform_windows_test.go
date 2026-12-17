@@ -15,6 +15,22 @@ import (
 	"github.com/alanchenchen/suna/internal/transport/local"
 )
 
+func TestStartBackgroundDetachesFromConsole(t *testing.T) {
+	cmd := exec.Command("cmd", "/c", "exit 0")
+	if err := startBackground(cmd); err != nil {
+		t.Fatalf("startBackground() error = %v", err)
+	}
+	if cmd.SysProcAttr == nil {
+		t.Fatal("SysProcAttr = nil, want flags")
+	}
+	if cmd.SysProcAttr.CreationFlags&createNewProcessGroup == 0 || cmd.SysProcAttr.CreationFlags&createNoWindow == 0 {
+		t.Fatalf("CreationFlags = %#x, want CREATE_NEW_PROCESS_GROUP|CREATE_NO_WINDOW", cmd.SysProcAttr.CreationFlags)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("Wait() error = %v", err)
+	}
+}
+
 func TestStartBackgroundPreservesConfiguredStderr(t *testing.T) {
 	cmd := exec.Command("cmd", "/c", "echo daemon-start-error 1>&2")
 	var stderr bytes.Buffer
