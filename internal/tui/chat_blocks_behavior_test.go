@@ -451,7 +451,8 @@ func TestRenderChatStatusBarShowsContextAndUsage(t *testing.T) {
 	tui.lastInputTok = 32600
 	tui.lastOutputTok = 2300
 	tui.lastCachedTok = 29700
-	tui.lastTokensPerSec = 50
+	tui.lastDuration = 47 * time.Second
+	tui.lastFirstToken = time.Second
 
 	raw := tui.renderChatStatusBar()
 	got := stripANSIForTest(raw)

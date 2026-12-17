@@ -95,7 +95,11 @@ func (m *Model) EndTool(p protocol.ToolEndParams, id string, now time.Time) {
 		return
 	}
 	if te != nil {
-		if start, ok := m.ToolStartTimes[id]; ok {
+		if p.DurationMs > 0 {
+			// Runtime 上报的执行段终值是权威值，覆盖本地观察到的含审批/网络延迟的估算。
+			te.Duration = time.Duration(p.DurationMs) * time.Millisecond
+			delete(m.ToolStartTimes, id)
+		} else if start, ok := m.ToolStartTimes[id]; ok {
 			te.Duration = now.Sub(start)
 			delete(m.ToolStartTimes, id)
 		} else if !te.StartedAt.IsZero() {

@@ -354,7 +354,7 @@ func (t *TUI) handleUsageNotification(p protocol.UsageParams) {
 	t.lastInputTok = p.InputTokens
 	t.lastOutputTok = p.OutputTokens
 	t.lastCachedTok = p.CacheReadTokens
-	t.lastTokensPerSec = p.TokensPerSec
+	t.lastFirstToken = time.Duration(p.FirstTokenMs) * time.Millisecond
 	if p.DurationMs > 0 {
 		t.lastDuration = time.Duration(p.DurationMs) * time.Millisecond
 	} else {
@@ -681,6 +681,10 @@ func (t *TUI) applySessionSnapshot(p protocol.SessionSnapshot) bool {
 	if currentRun != nil && currentRun.Status != protocol.SessionStatusIdle {
 		now := time.Now()
 		t.startRunElapsed(currentRun.RunID, now)
+		// Runtime 的 elapsed_ms 是 attach 时刻的权威锚点；本地计时从该起点继续。
+		if currentRun.ElapsedMs > 0 {
+			t.runStartedAt = now.Add(-time.Duration(currentRun.ElapsedMs) * time.Millisecond)
+		}
 		if currentRun.State == protocol.AgentRunCancelling {
 			t.enterCancelling()
 		} else {

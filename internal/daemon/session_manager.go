@@ -30,18 +30,19 @@ type sessionRuntime struct {
 	// stateMu 保护 idle 阶段会重载或替换 agent working state 的操作，避免 Handoff attach/update 与 run 起点交叉。
 	stateMu *sync.Mutex
 	// stateOps 记录正在排队或执行的 stateMu 操作；beginRun 用它做原子 busy 判断。
-	stateOps    int
-	agent       *agent.Agent
-	status      sessionStatus
-	clients     map[string]bool
-	runNotifyMu sync.Mutex
-	runOwner    string
-	runID       string
-	runState    protocol.AgentRunState
-	phase       protocol.AgentRunPhase
-	assistant   strings.Builder
-	reasoning   strings.Builder
-	waitingType protocol.RunWaitingType
+	stateOps     int
+	agent        *agent.Agent
+	status       sessionStatus
+	clients      map[string]bool
+	runNotifyMu  sync.Mutex
+	runOwner     string
+	runID        string
+	runStartedAt time.Time
+	runState     protocol.AgentRunState
+	phase        protocol.AgentRunPhase
+	assistant    strings.Builder
+	reasoning    strings.Builder
+	waitingType  protocol.RunWaitingType
 }
 
 type detachResult struct {
@@ -648,6 +649,7 @@ func (m *sessionManager) setStatusLocked(sessionID string, status sessionStatus)
 	if status == sessionIdle {
 		rt.runOwner = ""
 		rt.runID = ""
+		rt.runStartedAt = time.Time{}
 		rt.runState = ""
 		rt.waitingType = ""
 		rt.phase = ""
@@ -756,10 +758,14 @@ func (m *sessionManager) snapshotForConn(connID string, meta memory.SessionMeta,
 		reasoningBuffer := rt.reasoning.String()
 		waitingType := rt.waitingType
 		canControl := rt.runOwner != "" && rt.runOwner == connID && rt.runState != protocol.AgentRunCancelling
+		elapsedMs := int64(0)
+		if !rt.runStartedAt.IsZero() {
+			elapsedMs = time.Since(rt.runStartedAt).Milliseconds()
+		}
 		m.mu.RUnlock()
 
 		pending := rt.agent.PendingSteering(runID)
-		view := &protocol.CurrentRunView{RunID: runID, State: state, Status: protocol.SessionStatus(status), Phase: phase, AssistantBuffer: assistantBuffer, ReasoningBuffer: reasoningBuffer, WaitingType: waitingType, CanControl: canControl}
+		view := &protocol.CurrentRunView{RunID: runID, State: state, Status: protocol.SessionStatus(status), Phase: phase, AssistantBuffer: assistantBuffer, ReasoningBuffer: reasoningBuffer, WaitingType: waitingType, CanControl: canControl, ElapsedMs: elapsedMs}
 		for _, item := range pending {
 			view.PendingSteering = append(view.PendingSteering, steeringMessage(item, runID, canControl))
 		}

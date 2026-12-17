@@ -283,13 +283,14 @@ func (s *service) beginAgentRun(ctx context.Context, connID string) (*sessionRun
 }
 
 func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, inputLabel string, events <-chan agent.Event, sink protocol.EventSink) {
+	started := time.Now()
 	// Agent 只会在状态保存 defer 完成后关闭 events；因此只能在这里把会话转为 idle，
 	// 避免首轮 run 的 done 通知先到、客户端断开后被空会话清理。
 	defer func() {
 		// 某些取消路径可能只关闭 event stream；在切 idle 前补齐唯一 cancelled 终态。
 		s.daemon.sessions.finishCancelling(sessionID, runID, func() {
 			sink = multiSink(s.daemon.sessions.sinksForSession(s.daemon, sessionID))
-			emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: protocol.AgentRunCancelled})
+			emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: protocol.AgentRunCancelled, DurationMs: time.Since(started).Milliseconds()})
 		})
 		// run 可能在最后一个连接离开时被取消；无论结束原因如何，都不能让
 		// AskUser / GuardConfirm 的协议交互继续保留 session runtime 的引用。
@@ -298,7 +299,6 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 		s.daemon.broadcastSessionState(ctx, sessionID)
 		emit(ctx, multiSink(s.daemon.sessions.sinksForSession(s.daemon, sessionID)), protocol.NotifyDaemonFullStatus, s.buildDaemonStatus(ctx, true))
 	}()
-	started := time.Now()
 	logging.Info("agent", "run_start", logging.Event{"conn_id": connID, "input_chars": len(inputLabel)})
 	batcher := &streamBatcher{sessionID: sessionID}
 	ticker := time.NewTicker(streamBatchInterval)
@@ -340,26 +340,22 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 				}
 			case agent.EventUsage:
 				flush()
-				speed := 0.0
-				if evt.OutputTokens > 0 && evt.DurationMs > 0 {
-					speed = float64(evt.OutputTokens) / (float64(evt.DurationMs) / 1000)
-				}
-				emit(ctx, sink, protocol.NotifyUsage, protocol.UsageParams{SessionID: sessionID, InputTokens: evt.InputTokens, OutputTokens: evt.OutputTokens, CacheReadTokens: evt.CacheReadTokens, CacheCreationTokens: evt.CacheCreationTokens, ContextTokens: evt.ContextTokens, EstimatedContextTokens: evt.EstimatedContextTokens, ContextWindow: evt.ContextWindow, DurationMs: evt.DurationMs, TokensPerSec: speed})
+				emit(ctx, sink, protocol.NotifyUsage, protocol.UsageParams{SessionID: sessionID, RunID: runID, InputTokens: evt.InputTokens, OutputTokens: evt.OutputTokens, CacheReadTokens: evt.CacheReadTokens, CacheCreationTokens: evt.CacheCreationTokens, ContextTokens: evt.ContextTokens, EstimatedContextTokens: evt.EstimatedContextTokens, ContextWindow: evt.ContextWindow, DurationMs: evt.DurationMs, FirstTokenMs: evt.FirstTokenMs})
 			case agent.EventToolCall:
 				flush()
 				s.daemon.sessions.setPhase(sessionID, protocol.AgentRunPhaseTool)
 				logging.Info("agent", "tool_call", logging.Event{"conn_id": connID, "tool": evt.ToolName})
-				emit(ctx, sink, protocol.NotifyToolStart, protocol.ToolStartParams{SessionID: sessionID, ID: evt.ToolCallID, Tool: evt.ToolName, Params: evt.ToolParams, Intent: evt.ToolIntent})
+				emit(ctx, sink, protocol.NotifyToolStart, protocol.ToolStartParams{SessionID: sessionID, RunID: runID, ID: evt.ToolCallID, Tool: evt.ToolName, Params: evt.ToolParams, Intent: evt.ToolIntent})
 			case agent.EventToolGuard:
 				flush()
-				emit(ctx, sink, protocol.NotifyToolGuard, protocol.ToolGuardParams{SessionID: sessionID, ToolCallID: evt.GuardToolCallID, Tool: evt.GuardTool, ReadOnly: evt.GuardReadOnly, Decision: evt.GuardDecision, Source: evt.GuardSource, Reason: evt.GuardReason, ReviewCode: evt.GuardReviewCode, ReviewMessage: evt.GuardReviewMsg})
+				emit(ctx, sink, protocol.NotifyToolGuard, protocol.ToolGuardParams{SessionID: sessionID, RunID: runID, ToolCallID: evt.GuardToolCallID, Tool: evt.GuardTool, ReadOnly: evt.GuardReadOnly, Decision: evt.GuardDecision, Source: evt.GuardSource, Reason: evt.GuardReason, ReviewCode: evt.GuardReviewCode, ReviewMessage: evt.GuardReviewMsg})
 			case agent.EventToolResult:
 				flush()
 				display := limitToolResult(evt.ToolResult)
 				fields := logging.Event{"conn_id": connID, "tool": evt.ToolName, "tool_error": evt.ToolError, "result_chars": len(evt.ToolResult), "display_truncated": display.truncated}
 				appendExecToolLogFields(fields, evt.ToolMetadata)
 				logging.Info("agent", "tool_result", fields)
-				emit(ctx, sink, protocol.NotifyToolEnd, protocol.ToolEndParams{SessionID: sessionID, ID: evt.ToolCallID, Tool: evt.ToolName, Result: display.text, Error: evt.ToolError, ResultTruncated: display.truncated, ResultBytes: display.bytes, Metadata: evt.ToolMetadata})
+				emit(ctx, sink, protocol.NotifyToolEnd, protocol.ToolEndParams{SessionID: sessionID, RunID: runID, ID: evt.ToolCallID, Tool: evt.ToolName, Result: display.text, Error: evt.ToolError, ResultTruncated: display.truncated, ResultBytes: display.bytes, DurationMs: evt.ToolDuration.Milliseconds(), Metadata: evt.ToolMetadata})
 			case agent.EventSkillLoad:
 				flush()
 				emit(ctx, sink, protocol.NotifySkillLoad, protocol.SkillLoadParams{Name: evt.SkillName, Status: evt.SkillLoadStatus})
@@ -427,7 +423,7 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 				case agent.StatusDone:
 					s.daemon.sessions.transitionRunState(sessionID, runID, protocol.AgentRunDone, func(state protocol.AgentRunState) {
 						logging.Info("agent", "run_done", logging.Event{"conn_id": connID, "duration_ms": time.Since(started).Milliseconds()})
-						emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: state})
+						emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: state, DurationMs: time.Since(started).Milliseconds()})
 						emit(ctx, sink, protocol.NotifyDaemonFullStatus, s.buildDaemonStatus(ctx, true))
 					})
 				default:
@@ -449,7 +445,7 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 							state = protocol.AgentRunCancelled
 						}
 						s.daemon.sessions.transitionRunState(sessionID, runID, state, func(finalState protocol.AgentRunState) {
-							emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: finalState, Phase: protocol.AgentRunPhaseModel, Message: evt.Content, Error: protocolModelError(evt.ModelError), RunError: protocolRunError(evt.RunError), ResumeAvailable: resumeAvailable && finalState == protocol.AgentRunFailed})
+							emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: finalState, Phase: protocol.AgentRunPhaseModel, Message: evt.Content, Error: protocolModelError(evt.ModelError), RunError: protocolRunError(evt.RunError), ResumeAvailable: resumeAvailable && finalState == protocol.AgentRunFailed, DurationMs: time.Since(started).Milliseconds()})
 							emit(ctx, sink, protocol.NotifyDaemonFullStatus, s.buildDaemonStatus(ctx, true))
 						})
 					}
@@ -801,7 +797,7 @@ func decodeParams(src any, dst any) error {
 }
 
 func periodFromSummary(sum *memory.UsageSummary) protocol.UsagePeriod {
-	return protocol.UsagePeriod{InputTokens: sum.InputTokens, OutputTokens: sum.OutputTokens, Requests: sum.Requests}
+	return protocol.UsagePeriod{InputTokens: sum.InputTokens, OutputTokens: sum.OutputTokens, CacheReadTokens: sum.CacheReadTokens, CacheCreationTokens: sum.CacheCreationTokens, DurationMs: sum.DurationMs, Requests: sum.Requests}
 }
 
 func configToParams(cfg *config.Config) protocol.ConfigParams {

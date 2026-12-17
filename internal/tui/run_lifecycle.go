@@ -78,7 +78,7 @@ func (t *TUI) handleAgentRunNotification(p protocol.AgentRunParams) {
 			t.appendNonToolMessage(chatMsg{Role: "error", Content: t.formatModelError(p)})
 		}
 		t.chat.ResumeAvailable = p.ResumeAvailable
-		t.appendRunElapsed(p.RunID)
+		t.appendRunElapsed(p.RunID, p.DurationMs)
 		t.resetPhase()
 	case protocol.AgentRunDone:
 		if p.RunID != "" {
@@ -96,7 +96,7 @@ func (t *TUI) handleAgentRunNotification(p protocol.AgentRunParams) {
 		t.cancelling = false
 		t.finishStreamingMessages()
 		t.chat.ResumeAvailable = false
-		t.appendRunElapsed(p.RunID)
+		t.appendRunElapsed(p.RunID, p.DurationMs)
 		// run 成功完成后短暂显示开心眼奖励帧（约 1.6 秒），再回到 idle。
 		t.petHappyUntil = time.Now().Add(petHappyDuration)
 		t.resetPhase()
@@ -139,14 +139,18 @@ func (t *TUI) startRunElapsed(runID string, now time.Time) {
 	}
 }
 
-func (t *TUI) appendRunElapsed(runID string) {
+func (t *TUI) appendRunElapsed(runID string, runtimeMs int64) {
 	if t.runStartedAt.IsZero() {
 		return
 	}
 	if runID != "" && t.activeRunID != "" && runID != t.activeRunID {
 		return
 	}
+	// Runtime 终态带的 duration_ms 是权威值；缺失时才退回本地计时。
 	duration := time.Since(t.runStartedAt)
+	if runtimeMs > 0 {
+		duration = time.Duration(runtimeMs) * time.Millisecond
+	}
 	if t.runHadToolCall {
 		t.appendNonToolMessage(chatMsg{Role: "run_duration", Content: toolview.FormatCompactDuration(duration), EndedAt: time.Now()})
 	}

@@ -39,7 +39,7 @@ func (c *Compressor) ReleaseBackground() { <-c.slot }
 
 // Generate 每个候选只发起一次请求；失败后由后续维护边界决定是否重新规划。
 // 槽直到本地流退出才释放，防止不服从取消的流与下一笔收费请求重叠。
-func (c *Compressor) Generate(ctx context.Context, binding *model.ModelBinding, invocation model.Invocation, plan *CompactPlan) (CompactOutput, *model.Usage, error) {
+func (c *Compressor) Generate(ctx context.Context, binding *model.ModelBinding, invocation model.Invocation, plan *CompactPlan) (CompactOutput, *model.Usage, model.RequestTiming, error) {
 	ctx, cancel := context.WithTimeout(ctx, CompactDeadline)
 	defer cancel()
 	var chunks <-chan model.Chunk
@@ -56,49 +56,52 @@ func (c *Compressor) Generate(ctx context.Context, binding *model.ModelBinding, 
 	}()
 	var empty CompactOutput
 	if c.prompts == nil || binding == nil || plan == nil {
-		return empty, nil, fmt.Errorf("compression dependencies are not configured")
+		return empty, nil, model.RequestTiming{}, fmt.Errorf("compression dependencies are not configured")
 	}
 	payload, err := compactPayload(plan)
 	if err != nil {
-		return empty, nil, err
+		return empty, nil, model.RequestTiming{}, err
 	}
 	text, err := c.prompts.Render("compress", map[string]any{"Content": string(payload)})
 	if err != nil || text == "" {
-		return empty, nil, fmt.Errorf("render compression prompt: %v", err)
+		return empty, nil, model.RequestTiming{}, fmt.Errorf("render compression prompt: %v", err)
 	}
 	// 正文预留不是含 reasoning 的总生成上限；继续遵守显式 binding 的输出能力。
 	inputTokens := model.ApplyCoefficient(model.EstimateTokens(text), plan.coefficient)
 	generationBudget := min(binding.MaxOutputTokens(), plan.inputLimit-inputTokens)
 	if generationBudget < plan.OutputBudget {
-		return empty, nil, fmt.Errorf("compression request exceeds planned capacity")
+		return empty, nil, model.RequestTiming{}, fmt.Errorf("compression request exceeds planned capacity")
 	}
 	request := model.CompletionRequest{Purpose: "compress", Invocation: invocation, Messages: []model.Message{model.NewTextMessage(model.RoleUser, text)}, MaxTokens: generationBudget}
+	started := time.Now()
 	chunks, err = binding.Complete(ctx, request)
 	if err != nil {
-		return empty, nil, err
+		return empty, nil, model.RequestTiming{}, err
 	}
-	raw, usage, err := readCompactStream(ctx, chunks, generationBudget)
+	raw, usage, timing, err := readCompactStream(ctx, chunks, generationBudget, started)
+	timing.Purpose = request.Purpose
 	if err != nil {
-		return empty, usage, err
+		return empty, usage, timing, err
 	}
 	if err := ctx.Err(); err != nil {
-		return empty, usage, err
+		return empty, usage, timing, err
 	}
 	output, err := decodeCompactOutput(raw, plan)
-	return output, usage, err
+	return output, usage, timing, err
 }
 
-func readCompactStream(ctx context.Context, chunks <-chan model.Chunk, budget int) (string, *model.Usage, error) {
+func readCompactStream(ctx context.Context, chunks <-chan model.Chunk, budget int, started time.Time) (string, *model.Usage, model.RequestTiming, error) {
 	timer := time.NewTimer(model.LLMCompactIdleTimeout)
 	defer timer.Stop()
 	var output strings.Builder
 	var usage *model.Usage
 	var finish *model.FinishInfo
+	var firstToken time.Duration
 	for {
 		select {
 		case chunk, ok := <-chunks:
 			if !ok {
-				return "", usage, fmt.Errorf("compression did not report a complete response")
+				return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, fmt.Errorf("compression did not report a complete response")
 			}
 			if !timer.Stop() {
 				select {
@@ -114,22 +117,25 @@ func readCompactStream(ctx context.Context, chunks <-chan model.Chunk, budget in
 				finish = chunk.Finish
 			}
 			if chunk.Error != nil {
-				return "", usage, chunk.Error
+				return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, chunk.Error
+			}
+			if firstToken == 0 && chunk.Content != "" {
+				firstToken = time.Since(started)
 			}
 			if output.Len()+len(chunk.Content) > budget*16 {
-				return "", usage, fmt.Errorf("compression output exceeds bounded buffer")
+				return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, fmt.Errorf("compression output exceeds bounded buffer")
 			}
 			output.WriteString(chunk.Content)
 			if chunk.Done {
 				if !completeCompactFinish(finish) {
-					return "", usage, fmt.Errorf("compression did not report a complete response")
+					return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, fmt.Errorf("compression did not report a complete response")
 				}
-				return output.String(), usage, nil
+				return output.String(), usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, nil
 			}
 		case <-timer.C:
-			return "", usage, fmt.Errorf("compression stream idle timeout")
+			return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, fmt.Errorf("compression stream idle timeout")
 		case <-ctx.Done():
-			return "", usage, ctx.Err()
+			return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, ctx.Err()
 		}
 	}
 }

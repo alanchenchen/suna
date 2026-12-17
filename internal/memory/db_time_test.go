@@ -11,6 +11,8 @@ import (
 	"time"
 
 	_ "time/tzdata"
+
+	"github.com/alanchenchen/suna/internal/model"
 )
 
 func TestDBTimePreservesInstantAndTextOrder(t *testing.T) {
@@ -299,7 +301,9 @@ func TestUTCWritesAndQueueExpiryQueries(t *testing.T) {
 		func() error { return ss.TouchAttached(ctx, "s") },
 		func() error { return ss.SetMessageCount(ctx, "s", 2) },
 		func() error { return NewSessionStateStore(store.DB()).Save(ctx, "s", "summary", nil) },
-		func() error { return NewUsageStore(store.DB()).SaveUsage(ctx, "s", "test", 1, 1) },
+		func() error {
+			return NewUsageStore(store.DB()).SaveUsage(ctx, "s", "test", &model.Usage{InputTokens: 1, OutputTokens: 1}, model.RequestTiming{})
+		},
 	} {
 		if err := run(); err != nil {
 			t.Fatal(err)

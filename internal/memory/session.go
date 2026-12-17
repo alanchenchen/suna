@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"strings"
 	"time"
+
+	"github.com/alanchenchen/suna/internal/model"
 )
 
 // SessionMeta 是持久化的会话元信息；运行态 status/client_count 由 daemon 内存派生。
@@ -172,12 +174,15 @@ type UsageStore struct {
 
 func NewUsageStore(db *sql.DB) *UsageStore { return &UsageStore{db: db} }
 
-// SaveUsage records one LLM call's token usage.
-func (s *UsageStore) SaveUsage(ctx context.Context, sessionID, model string, inputTokens, outputTokens int) error {
+// SaveUsage records one LLM call's token usage, cache split, and timing facts.
+func (s *UsageStore) SaveUsage(ctx context.Context, sessionID, model string, usage *model.Usage, timing model.RequestTiming) error {
+	if usage == nil {
+		return nil
+	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO usage_log (session_id, model, input_tokens, output_tokens, created_at)
-		VALUES (?, ?, ?, ?, ?)`,
-		sessionID, model, inputTokens, outputTokens, dbTime(time.Now()),
+		INSERT INTO usage_log (session_id, model, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, duration_ms, first_token_ms, purpose, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sessionID, model, usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheCreationTokens, timing.Duration.Milliseconds(), timing.FirstToken.Milliseconds(), timing.Purpose, dbTime(time.Now()),
 	)
 	return err
 }
@@ -187,18 +192,24 @@ func (s *UsageStore) UsageSummary(ctx context.Context, since time.Time) (*UsageS
 		SELECT
 			COALESCE(SUM(input_tokens), 0),
 			COALESCE(SUM(output_tokens), 0),
+			COALESCE(SUM(cache_read_tokens), 0),
+			COALESCE(SUM(cache_creation_tokens), 0),
+			COALESCE(SUM(duration_ms), 0),
 			COUNT(*)
 		FROM usage_log
 		WHERE created_at >= ?`, dbTime(since))
 	var out UsageSummary
-	if err := row.Scan(&out.InputTokens, &out.OutputTokens, &out.Requests); err != nil {
+	if err := row.Scan(&out.InputTokens, &out.OutputTokens, &out.CacheReadTokens, &out.CacheCreationTokens, &out.DurationMs, &out.Requests); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
 type UsageSummary struct {
-	InputTokens  int
-	OutputTokens int
-	Requests     int
+	InputTokens         int
+	OutputTokens        int
+	CacheReadTokens     int
+	CacheCreationTokens int
+	DurationMs          int64
+	Requests            int
 }

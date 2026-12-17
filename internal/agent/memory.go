@@ -179,7 +179,9 @@ func (a *Agent) maintainMemory(ctx context.Context, manual bool) error {
 	}
 	project := a.requestProjection(ctx)
 	req := model.CompletionRequest{System: system, Tools: a.buildToolDefs(), MaxTokens: binding.MaxOutputTokens()}
-	return a.contextMemory.Maintain(ctx, a.compressor, runner.CompactRequest{Binding: binding, Invocation: model.Invocation{SessionScope: model.SessionScope(a.sessionID)}, Working: a.working, Request: req, Project: project, Coefficient: a.calibrator.Coefficient(binding.Ref()), Calibrated: a.calibrator.Calibrated(binding.Ref()), Commit: a.commitMemory, Usage: func(u *model.Usage) { a.RecordUsage(context.WithoutCancel(ctx), binding.ModelID(), u) }}, manual)
+	return a.contextMemory.Maintain(ctx, a.compressor, runner.CompactRequest{Binding: binding, Invocation: model.Invocation{SessionScope: model.SessionScope(a.sessionID)}, Working: a.working, Request: req, Project: project, Coefficient: a.calibrator.Coefficient(binding.Ref()), Calibrated: a.calibrator.Calibrated(binding.Ref()), Commit: a.commitMemory, Usage: func(u *model.Usage, timing model.RequestTiming) {
+		a.RecordUsage(context.WithoutCancel(ctx), binding.ModelID(), u, timing)
+	}}, manual)
 }
 
 func (a *Agent) ReserveCompact(ctx context.Context) (string, func() error, error) {

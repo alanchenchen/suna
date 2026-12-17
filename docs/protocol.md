@@ -127,7 +127,7 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | `agent.delta` | assistant / reasoning 文本增量；带 `session_id` 标识归属。 |
 | `agent.run` | run 生命周期、retry、失败、取消和恢复能力；带 `session_id` 标识归属。 |
 | `agent.steering` | 运行中消息的 queued / applied / removed / rejected 状态；客户端按 `id` 幂等合并；带 `session_id` 标识归属。 |
-| `agent.usage` | token、context、耗时和速度统计；带 `session_id` 标识归属。 |
+| `agent.usage` | token、context 与耗时事实；速度由客户端用 tokens 计算；带 `session_id` 标识归属。 |
 | `agent.tool_start` | 工具开始执行；带 `session_id` 标识归属。 |
 | `agent.tool_guard` | 工具执行前 Guard 决策状态；带 `session_id` 标识归属。 |
 | `agent.tool_end` | 工具执行结束；`result` 是 UI 展示内容，可能被截断；带 `session_id` 标识归属。 |
@@ -179,6 +179,7 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | | | `attempt` | int? | 仅 `retrying` 出现，第几次自动重试，从 `1` 开始。 | 展示重试进度。 |
 | | | `delay_ms` | int? | 仅 `retrying` 出现，下一次重试前的等待时间。 | 展示倒计时。 |
 | | | `elapsed_ms` / `budget_ms` | int? | 当前恢复已持续时间 / 本次恢复总预算。 | 展示恢复进度；不要据此推算尝试次数。 |
+| | | `duration_ms` | int? | 仅终态出现，整个 run 的墙钟时间。 | 展示本轮总耗时，覆盖客户端本地计时。 |
 | | | `error` | object? | `ModelError`：`kind` / `message` / `status_code` / `code` / `type` / `provider` / `model`。 | 展示上游错误；不据此判断 retry。 |
 | | | `run_error` | object? | `{kind, model_ref}`，模型请求前的前置条件失败。 | 按 `kind` 分支引导用户处理。 |
 | | | `resume_available` | bool? | 仅 `failed` 时可能为 true。 | 提供“继续/恢复”，调用 `agent.resumeRun`。 |
@@ -197,14 +198,16 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | | | `context_tokens` | int? | 最近一次请求的实际上下文 token。 | 展示上下文占用。 |
 | | | `estimated_context_tokens` | int? | 估算值。 | 与 `context_tokens` 都缺省时不要自行推算。 |
 | | | `context_window` | int? | 模型上下文窗口。 | 计算占用比例。 |
-| | | `duration_ms` | int? | 本次请求耗时。 | 展示耗时。 |
-| | | `tokens_per_sec` | float? | 生成速度。 | 展示速度。 |
+| | | `duration_ms` | int? | 本次物理模型请求从发出到流结束的耗时，不含重试等待。 | 展示耗时；速度由客户端用 tokens 计算。 |
+| | | `first_token_ms` | int? | 请求发出到首个可见 chunk（reasoning / content / tool call）的耗时；无可见输出时缺省。 | 展示首 token 延迟；客户端据此算生成速度。 |
 | `agent.tool_start` | session | `session_id` | string? | 事件归属 session。 | 多 session 客户端据此路由。 |
+| | | `run_id` | string? | 事件归属 run。 | 丢弃旧 run 的迟到事件。 |
 | | | `id` | string | 工具调用 ID。 | 与 `tool_guard` / `tool_end` 关联。 |
 | | | `tool` | string | 工具名。 | 展示工具名。 |
 | | | `params` | object | 工具入参。 | 展示入参。 |
 | | | `intent` | string? | 可选意图描述。 | 展示意图。 |
 | `agent.tool_guard` | session | `session_id` | string? | 事件归属 session。 | 多 session 客户端据此路由。 |
+| | | `run_id` | string? | 事件归属 run。 | 丢弃旧 run 的迟到事件。 |
 | | | `tool_call_id` | string | 工具调用 ID。 | 与 `tool_start` / `tool_end` 关联。 |
 | | | `tool` | string | 工具名。 | 展示工具名。 |
 | | | `readonly` | bool | 是否只读调用。 | 区分展示样式。 |
@@ -213,12 +216,14 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | | | `reason` | string? | 决策原因。 | 展示原因。 |
 | | | `review_code` / `review_message` | string? | Smart Review 的稳定 code 与说明。 | 展示审核信息。 |
 | `agent.tool_end` | session | `session_id` | string? | 事件归属 session。 | 多 session 客户端据此路由。 |
+| | | `run_id` | string? | 事件归属 run。 | 丢弃旧 run 的迟到事件。 |
 | | | `id` | string | 工具调用 ID。 | 与 `tool_start` 关联。 |
 | | | `tool` | string | 工具名。 | 展示工具名。 |
 | | | `result` | string | 展示用结果文本，可能被截断。 | 展示结果。 |
 | | | `error` | bool? | 工具是否执行失败。 | 展示失败样式。 |
 | | | `result_truncated` | bool? | `result` 是否被截断。 | 截断时提示。 |
 | | | `result_bytes` | int? | 原始结果字节数。 | 展示原始大小。 |
+| | | `duration_ms` | int? | Guard 通过后到工具返回的执行段墙钟时间，不含审批等待。 | 展示工具耗时；缺失时客户端退回本地计时。 |
 | | | `metadata` | object? | 工具附加元数据（如 exec 退出码；`read_image` 为 `{kind:"image_loaded", images:[AttachmentRef...]}`）。 | 按需展示。 |
 | `agent.ask_user` | session | `session_id` | string? | 事件归属 session。 | 多 session 客户端据此路由。 |
 | | | `id` | string | 交互 ID。 | 回复 `agent.askReply` 时回传。 |
@@ -343,7 +348,9 @@ Method response 与 notification 共用连接，可能因并发先后到达。�
 
 ### `agent.usage`
 
-只承载模型使用量和上下文统计。客户端不应从 `agent.delta` 或 `agent.run` 推导 token/context。
+只承载模型使用量、上下文和计时事实。客户端不应从 `agent.delta` 或 `agent.run` 推导 token/context；速度（tokens/s）、缓存命中率等派生值由客户端自己计算。
+
+`duration_ms` 是本次物理模型请求从发出到流结束的墙钟时间，不含重试等待；`first_token_ms` 是请求发出到首个可见 chunk 的时长，无可见输出时缺省。
 
 `cache_read_tokens` 与 `cache_creation_tokens` 是 `input_tokens` 的可选明细，已包含在 `input_tokens` 中；汇总时不得重复相加。
 
@@ -351,7 +358,7 @@ Method response 与 notification 共用连接，可能因并发先后到达。�
 
 工具和交互事件保持独立：
 
-- `agent.tool_start` / `agent.tool_guard` / `agent.tool_end` 用于工具展示和 Guard 状态。
+- `agent.tool_start` / `agent.tool_guard` / `agent.tool_end` 用于工具展示和 Guard 状态；`tool_end.duration_ms` 是 Guard 通过后到工具返回的执行段耗时，不含审批等待。
 - `agent.ask_user` 表示 Agent 需要用户输入；客户端必须调用 `agent.askReply` 回复。
 - `agent.guard_confirm` 表示非只读工具操作需要用户确认；客户端必须调用 `agent.guardReply` 回复。
 
@@ -485,7 +492,7 @@ agent.run state=failed
   - 已压缩工具只含 `observed_tools[{name,intent?,status?}]` 和保留的助手正文，不含观察全文、旧参数／结果或可永久复用的调用 ID。按消息内顺序展示简洁工具条目，不制造工具开始／结束事件、计时或子任务运行。
 - `compacted`：是否存在较早历史的连续性摘要；不等同于“曾整理过工具”。不返回摘要全文供 UI 展开。
 - `compact`：可选 `CompactState`，只恢复当前 `preparing/ready` 轻量状态，不重放旧成果。
-- `current_run`：Join running session 时的轻量当前 run 视图，含稳定 `run_id`、`state` 和实时 `can_control`；`state=cancelling` 时 `can_control=false`。客户端应避免让同一 `run_id` 的迟到快照重新激活已终态运行。`assistant_buffer`/`reasoning_buffer` 是 attach 时刻的流式缓冲快照；`waiting_type`（`ask`/`guard`）表示 run 正在等待的交互类型。
+- `current_run`：Join running session 时的轻量当前 run 视图，含稳定 `run_id`、`state` 和实时 `can_control`；`state=cancelling` 时 `can_control=false`。`elapsed_ms` 是 attach 时刻已运行的时长，客户端据此恢复本地计时起点。客户端应避免让同一 `run_id` 的迟到快照重新激活已终态运行。`assistant_buffer`/`reasoning_buffer` 是 attach 时刻的流式缓冲快照；`waiting_type`（`ask`/`guard`）表示 run 正在等待的交互类型。
 
 `session.attach.require_active=true` 只用于 Join Active 的陈旧 UI 防护；Resume 应传 false 或省略。
 

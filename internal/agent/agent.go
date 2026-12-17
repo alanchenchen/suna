@@ -538,13 +538,13 @@ func (a *Agent) ReloadTools(ctx context.Context) error {
 	return a.tools.Reload(ctx)
 }
 
-func (a *Agent) RecordUsage(ctx context.Context, modelID string, usage *model.Usage) {
+func (a *Agent) RecordUsage(ctx context.Context, modelID string, usage *model.Usage, timing model.RequestTiming) {
 	if a.root().usage == nil || usage == nil {
 		return
 	}
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := a.root().usage.SaveUsage(saveCtx, a.sessionID, modelID, usage.InputTokens, usage.OutputTokens); err != nil {
+	if err := a.root().usage.SaveUsage(saveCtx, a.sessionID, modelID, usage, timing); err != nil {
 		logging.Error("agent", "save_usage_failed", err, logging.Event{"session_id": a.sessionID, "model": modelID})
 	}
 }
@@ -603,11 +603,12 @@ func (s eventSink) Usage(usage runner.UsageEvent) {
 		EstimatedContextTokens: usage.EstimatedContextTokens,
 		ContextWindow:          usage.ContextWindow,
 		DurationMs:             usage.Duration.Milliseconds(),
+		FirstTokenMs:           usage.FirstToken.Milliseconds(),
 	}
 }
 func (s eventSink) ToolCall(call runner.ToolCallEvent) {
 	s.events <- Event{Type: EventToolCall, ToolCallID: call.ID, ToolName: call.Name, ToolParams: call.Params, ToolIntent: call.Intent}
 }
 func (s eventSink) ToolResult(result runner.ToolResultEvent) {
-	s.events <- Event{Type: EventToolResult, ToolCallID: result.ID, ToolName: result.Name, ToolResult: result.Result, ToolError: result.Error, ToolMetadata: result.Metadata}
+	s.events <- Event{Type: EventToolResult, ToolCallID: result.ID, ToolName: result.Name, ToolResult: result.Result, ToolError: result.Error, ToolMetadata: result.Metadata, ToolDuration: result.Duration}
 }

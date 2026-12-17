@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"time"
 
 	"github.com/alanchenchen/suna/internal/model"
 )
@@ -25,6 +26,8 @@ type Result struct {
 	Truncated bool                 `json:"truncated,omitempty"`
 	Metadata  map[string]any       `json:"metadata,omitempty"`
 	Images    []model.ContentBlock `json:"images,omitempty"`
+	// Duration 是 Guard 通过后到工具返回的执行段墙钟时间，由 Agent 填写，不进入模型上下文或 metadata。
+	Duration time.Duration `json:"-"`
 }
 
 func TextResult(content string) Result { return Result{Content: content} }

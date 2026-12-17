@@ -70,7 +70,7 @@ func TestReadStreamExtendsTimeoutAfterReasoningChunk(t *testing.T) {
 		close(ch)
 	}()
 
-	_, _, _, err, _ := (&Runner{}).readStream(context.Background(), ch, 5*time.Millisecond, true, Request{})
+	_, _, _, _, err, _ := (&Runner{}).readStream(context.Background(), ch, 5*time.Millisecond, true, Request{}, time.Now())
 	if err != nil {
 		t.Fatalf("readStream() error = %v, want nil", err)
 	}
@@ -81,7 +81,7 @@ func TestReadStreamKeepsChatTimeoutWithoutReasoningChunk(t *testing.T) {
 	ch := make(chan model.Chunk, 1)
 	ch <- model.Chunk{Content: "hello"}
 
-	_, _, _, err, visible := (&Runner{}).readStream(context.Background(), ch, 5*time.Millisecond, true, Request{})
+	_, _, _, _, err, visible := (&Runner{}).readStream(context.Background(), ch, 5*time.Millisecond, true, Request{}, time.Now())
 	if err == nil {
 		t.Fatal("readStream() error = nil, want idle timeout")
 	}
@@ -96,7 +96,7 @@ func TestReadStreamReportsNoVisibleOutputBeforeInitialError(t *testing.T) {
 	ch <- model.Chunk{Error: &model.ModelError{Kind: model.ModelErrorHTTP, StatusCode: 503, Message: "unavailable"}}
 	close(ch)
 
-	_, _, _, err, visible := (&Runner{}).readStream(context.Background(), ch, time.Second, false, Request{})
+	_, _, _, _, err, visible := (&Runner{}).readStream(context.Background(), ch, time.Second, false, Request{}, time.Now())
 	if err == nil {
 		t.Fatal("readStream() error = nil, want model error")
 	}
@@ -184,7 +184,7 @@ func TestReadStreamRequiresCompleteProviderFinish(t *testing.T) {
 			ch <- model.Chunk{Content: "answer"}
 			ch <- model.Chunk{Done: tt.done, Finish: tt.finish}
 			close(ch)
-			content, _, _, err, visible := (&Runner{}).readStream(context.Background(), ch, time.Second, false, Request{})
+			content, _, _, _, err, visible := (&Runner{}).readStream(context.Background(), ch, time.Second, false, Request{}, time.Now())
 			if (err == nil) != tt.wantOK || content != "answer" || !visible {
 				t.Fatalf("readStream = %q/%v/%v, want answer/success=%v/visible", content, err, visible, tt.wantOK)
 			}

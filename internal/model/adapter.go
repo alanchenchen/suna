@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 )
 
 const adapterChunkBuffer = 2048
@@ -176,6 +177,14 @@ type Chunk struct {
 	Usage            *Usage      `json:"usage,omitempty"`
 	Finish           *FinishInfo `json:"finish,omitempty"`
 	Error            *ModelError `json:"error,omitempty"`
+}
+
+// RequestTiming 是一次物理模型请求的计时与用途事实：Duration 为发出到流结束，
+// FirstToken 为发出到首个可见 chunk；重试等待不计入。
+type RequestTiming struct {
+	Duration   time.Duration
+	FirstToken time.Duration
+	Purpose    string
 }
 
 // Usage 记录一次模型调用的 token 用量，用于 TUI 状态栏和 usage_log。

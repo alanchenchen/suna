@@ -1,6 +1,10 @@
 package agent
 
-import "github.com/alanchenchen/suna/internal/model"
+import (
+	"time"
+
+	"github.com/alanchenchen/suna/internal/model"
+)
 
 const eventBuffer = 2048
 
@@ -47,6 +51,8 @@ type Event struct {
 	ToolResult   string
 	ToolError    bool
 	ToolMetadata map[string]any
+	// ToolDuration 是 Guard 通过后到工具返回的执行段墙钟时间。
+	ToolDuration time.Duration
 
 	SkillName         string
 	SkillLoadStatus   string
@@ -78,6 +84,7 @@ type Event struct {
 	EstimatedContextTokens int
 	ContextWindow          int
 	DurationMs             int64
+	FirstTokenMs           int64
 
 	ResumeAvailable bool
 	Attempt         int

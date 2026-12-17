@@ -155,6 +155,8 @@ type AgentRunParams struct {
 	DelayMs   int64 `json:"delay_ms,omitempty"`
 	ElapsedMs int64 `json:"elapsed_ms,omitempty"`
 	BudgetMs  int64 `json:"budget_ms,omitempty"`
+	// DurationMs 只在 run 终态出现，是整个 run 的墙钟时间。
+	DurationMs int64 `json:"duration_ms,omitempty"`
 
 	Error           *ModelError `json:"error,omitempty"`
 	RunError        *RunError   `json:"run_error,omitempty"`
@@ -271,14 +273,16 @@ const (
 
 type CurrentRunView struct {
 	// RunID 标识当前活跃运行；客户端可用它避免迟到快照重新激活已终态的 run。
-	RunID           string            `json:"run_id,omitempty"`
-	State           AgentRunState     `json:"state,omitempty"`
-	Status          SessionStatus     `json:"status"`
-	Phase           AgentRunPhase     `json:"phase,omitempty"`
-	AssistantBuffer string            `json:"assistant_buffer,omitempty"`
-	ReasoningBuffer string            `json:"reasoning_buffer,omitempty"`
-	WaitingType     RunWaitingType    `json:"waiting_type,omitempty"`
-	CanControl      bool              `json:"can_control"`
+	RunID           string         `json:"run_id,omitempty"`
+	State           AgentRunState  `json:"state,omitempty"`
+	Status          SessionStatus  `json:"status"`
+	Phase           AgentRunPhase  `json:"phase,omitempty"`
+	AssistantBuffer string         `json:"assistant_buffer,omitempty"`
+	ReasoningBuffer string         `json:"reasoning_buffer,omitempty"`
+	WaitingType     RunWaitingType `json:"waiting_type,omitempty"`
+	CanControl      bool           `json:"can_control"`
+	// ElapsedMs 是 attach 时刻当前 run 已运行的时长，供客户端恢复本地计时起点。
+	ElapsedMs       int64             `json:"elapsed_ms,omitempty"`
 	PendingSteering []SteeringMessage `json:"pending_steering,omitempty"`
 }
 
@@ -292,22 +296,23 @@ type SessionSnapshot struct {
 
 type UsageParams struct {
 	// SessionID 标识事件所属 session，供多 session 并存的客户端区分事件归属。
-	SessionID              string  `json:"session_id,omitempty"`
-	RunID                  string  `json:"run_id,omitempty"`
-	InputTokens            int     `json:"input_tokens"`
-	OutputTokens           int     `json:"output_tokens"`
-	CacheReadTokens        int     `json:"cache_read_tokens,omitempty"`
-	CacheCreationTokens    int     `json:"cache_creation_tokens,omitempty"`
-	ContextTokens          int     `json:"context_tokens,omitempty"`
-	EstimatedContextTokens int     `json:"estimated_context_tokens,omitempty"`
-	ContextWindow          int     `json:"context_window,omitempty"`
-	DurationMs             int64   `json:"duration_ms,omitempty"`
-	TokensPerSec           float64 `json:"tokens_per_sec,omitempty"`
+	SessionID              string `json:"session_id,omitempty"`
+	RunID                  string `json:"run_id,omitempty"`
+	InputTokens            int    `json:"input_tokens"`
+	OutputTokens           int    `json:"output_tokens"`
+	CacheReadTokens        int    `json:"cache_read_tokens,omitempty"`
+	CacheCreationTokens    int    `json:"cache_creation_tokens,omitempty"`
+	ContextTokens          int    `json:"context_tokens,omitempty"`
+	EstimatedContextTokens int    `json:"estimated_context_tokens,omitempty"`
+	ContextWindow          int    `json:"context_window,omitempty"`
+	DurationMs             int64  `json:"duration_ms,omitempty"`
+	FirstTokenMs           int64  `json:"first_token_ms,omitempty"`
 }
 
 type ToolStartParams struct {
 	// SessionID 标识事件所属 session，供多 session 并存的客户端区分事件归属。
 	SessionID string         `json:"session_id,omitempty"`
+	RunID     string         `json:"run_id,omitempty"`
 	ID        string         `json:"id"`
 	Tool      string         `json:"tool"`
 	Params    map[string]any `json:"params"`
@@ -316,19 +321,23 @@ type ToolStartParams struct {
 
 type ToolEndParams struct {
 	// SessionID 标识事件所属 session，供多 session 并存的客户端区分事件归属。
-	SessionID       string         `json:"session_id,omitempty"`
-	ID              string         `json:"id"`
-	Tool            string         `json:"tool"`
-	Result          string         `json:"result"`
-	Error           bool           `json:"error,omitempty"`
-	ResultTruncated bool           `json:"result_truncated,omitempty"`
-	ResultBytes     int            `json:"result_bytes,omitempty"`
-	Metadata        map[string]any `json:"metadata,omitempty"`
+	SessionID       string `json:"session_id,omitempty"`
+	RunID           string `json:"run_id,omitempty"`
+	ID              string `json:"id"`
+	Tool            string `json:"tool"`
+	Result          string `json:"result"`
+	Error           bool   `json:"error,omitempty"`
+	ResultTruncated bool   `json:"result_truncated,omitempty"`
+	ResultBytes     int    `json:"result_bytes,omitempty"`
+	// DurationMs 是 Guard 通过后到工具返回的执行段墙钟时间，不含审批等待。
+	DurationMs int64          `json:"duration_ms,omitempty"`
+	Metadata   map[string]any `json:"metadata,omitempty"`
 }
 
 type ToolGuardParams struct {
 	// SessionID 标识事件所属 session，供多 session 并存的客户端区分事件归属。
 	SessionID     string `json:"session_id,omitempty"`
+	RunID         string `json:"run_id,omitempty"`
 	ToolCallID    string `json:"tool_call_id"`
 	Tool          string `json:"tool"`
 	ReadOnly      bool   `json:"readonly"`
@@ -504,9 +513,12 @@ type UsageResult struct {
 }
 
 type UsagePeriod struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
-	Requests     int `json:"requests"`
+	InputTokens         int   `json:"input_tokens"`
+	OutputTokens        int   `json:"output_tokens"`
+	CacheReadTokens     int   `json:"cache_read_tokens,omitempty"`
+	CacheCreationTokens int   `json:"cache_creation_tokens,omitempty"`
+	DurationMs          int64 `json:"duration_ms,omitempty"`
+	Requests            int   `json:"requests"`
 }
 
 type CompactKind string

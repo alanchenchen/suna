@@ -174,9 +174,15 @@ func (s *Store) migrate() error {
 			model TEXT NOT NULL,
 			input_tokens INTEGER NOT NULL DEFAULT 0,
 			output_tokens INTEGER NOT NULL DEFAULT 0,
+			cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+			cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
+			duration_ms INTEGER NOT NULL DEFAULT 0,
+			first_token_ms INTEGER NOT NULL DEFAULT 0,
+			purpose TEXT NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL DEFAULT (` + dbTimeDefault + `)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_usage_log_created_at ON usage_log(created_at)`,
+		// 已有库原地加列；新库由上面的 CREATE TABLE 直接建全，重复执行 ALTER 会报错，故在迁移后统一补齐。
 
 		// Guard 审计日志
 		`CREATE TABLE IF NOT EXISTS audit_log (
@@ -226,6 +232,25 @@ func (s *Store) migrate() error {
 	for _, m := range migrations {
 		if _, err := s.db.Exec(m); err != nil {
 			return fmt.Errorf("exec migration: %w\nquery: %s", err, m)
+		}
+	}
+	// usage_log 的统计列对旧库用 ALTER TABLE 补齐；新库已由 CREATE TABLE 建全，跳过已存在列。
+	for _, column := range []struct{ name, ddl string }{
+		{"cache_read_tokens", "INTEGER NOT NULL DEFAULT 0"},
+		{"cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0"},
+		{"duration_ms", "INTEGER NOT NULL DEFAULT 0"},
+		{"first_token_ms", "INTEGER NOT NULL DEFAULT 0"},
+		{"purpose", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		exists, err := s.columnExists("usage_log", column.name)
+		if err != nil {
+			return fmt.Errorf("check usage_log.%s: %w", column.name, err)
+		}
+		if exists {
+			continue
+		}
+		if _, err := s.db.Exec("ALTER TABLE usage_log ADD COLUMN " + column.name + " " + column.ddl); err != nil {
+			return fmt.Errorf("add usage_log.%s: %w", column.name, err)
 		}
 	}
 	return s.migrateState(migrations)

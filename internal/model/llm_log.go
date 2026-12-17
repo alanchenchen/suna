@@ -25,6 +25,7 @@ type llmRequestStreamStats struct {
 	usageReceived  bool
 	finish         *FinishInfo
 	lastChunkAt    time.Time
+	firstTokenAt   time.Time
 }
 
 func ensureRequestID(req *CompletionRequest) string {
@@ -73,6 +74,9 @@ func logAndForwardLLMRequestStream(raw <-chan Chunk, req *CompletionRequest, rou
 		fields["reasoning_bytes"] = stats.reasoningBytes
 		fields["usage_received"] = stats.usageReceived
 		fields["finish_shape"] = inferLLMFinishShape(stats, failed)
+		if !stats.firstTokenAt.IsZero() {
+			fields["first_token_ms"] = stats.firstTokenAt.Sub(started).Milliseconds()
+		}
 		addLLMRequestFinishFields(fields, stats.finish)
 		if failed {
 			fields["last_chunk_age_ms"] = time.Since(stats.lastChunkAt).Milliseconds()
@@ -94,7 +98,11 @@ func collectLLMRequestStream(raw <-chan Chunk, out chan<- Chunk, started time.Ti
 			return usage, stats, true, chunk.Error
 		}
 		stats.chunkCount++
-		stats.lastChunkAt = time.Now()
+		now := time.Now()
+		stats.lastChunkAt = now
+		if stats.firstTokenAt.IsZero() && (chunk.Content != "" || chunk.ReasoningContent != "" || len(chunk.ToolCalls) > 0) {
+			stats.firstTokenAt = now
+		}
 		stats.assistantBytes += len(chunk.Content)
 		stats.reasoningBytes += len(chunk.ReasoningContent)
 		stats.toolCalls += len(chunk.ToolCalls)

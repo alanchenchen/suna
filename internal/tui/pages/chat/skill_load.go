@@ -40,7 +40,11 @@ func (m *Model) EndSkillLoad(p protocol.ToolEndParams, id string, now time.Time)
 	if view != nil {
 		view.Status = "loaded"
 		view.EndedAt = now
-		view.Duration = now.Sub(entry.StartedAt)
+		if p.DurationMs > 0 {
+			view.Duration = time.Duration(p.DurationMs) * time.Millisecond
+		} else {
+			view.Duration = now.Sub(entry.StartedAt)
+		}
 		view.Error = p.Error
 	}
 	delete(m.ActiveTools, id)

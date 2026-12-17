@@ -236,7 +236,7 @@ func (t *TUI) resetConversationStats() {
 	t.lastOutputTok = 0
 	t.lastCachedTok = 0
 	t.lastDuration = 0
-	t.lastTokensPerSec = 0
+	t.lastFirstToken = 0
 	t.hasUsage = false
 	t.runStartedAt = time.Time{}
 	t.activeRunID = ""

@@ -426,10 +426,8 @@ func (t *TUI) renderChatStatusBar() string {
 		styleBrand.Render("cached " + fmtTok(t.lastCachedTok)),
 	}
 	parts := []string{joinNonEmpty(tokParts, " ")}
-	if t.lastTokensPerSec > 0 {
-		parts = append(parts, fmt.Sprintf("%.0ft/s", t.lastTokensPerSec))
-	} else if t.lastOutputTok > 0 && t.lastDuration.Seconds() > 0 {
-		parts = append(parts, fmt.Sprintf("%.0ft/s", float64(t.lastOutputTok)/t.lastDuration.Seconds()))
+	if speed := t.lastDecodeSpeed(); speed > 0 {
+		parts = append(parts, fmt.Sprintf("%.0ft/s", speed))
 	} else {
 		parts = append(parts, "0t/s")
 	}
@@ -444,6 +442,19 @@ func (t *TUI) renderChatStatusBar() string {
 	}
 	pad := max(1, available-lipgloss.Width(left)-rightWidth)
 	return left + strings.Repeat(" ", pad) + right
+}
+
+// lastDecodeSpeed 用 Runtime 上报的事实计算生成速度：首 token 之后的纯输出速度。
+// 缺少首 token 时间或时长无效时退回端到端速度，不猜测。
+func (t *TUI) lastDecodeSpeed() float64 {
+	if t.lastOutputTok <= 0 || t.lastDuration <= 0 {
+		return 0
+	}
+	decode := t.lastDuration - t.lastFirstToken
+	if decode <= 0 {
+		decode = t.lastDuration
+	}
+	return float64(t.lastOutputTok) / decode.Seconds()
 }
 
 // statusBarCWD 返回状态栏左侧的项目目录片段（📁 basename），

@@ -87,7 +87,10 @@ func (a *Agent) executeTool(ctx context.Context, call runner.ToolExecution, even
 	if err := ctx.Err(); err != nil {
 		return tools.ErrorResult(err.Error())
 	}
+	execStarted := time.Now()
 	result := a.tools.Execute(execCtx, tools.Call{ID: id, Name: name, Params: params, Intent: call.Intent, AssistantContext: call.AssistantContext})
+	// 工具耗时只统计 Guard 通过后的执行段，不含审批等待。
+	result.Duration = time.Since(execStarted)
 	if events != nil {
 		if skillName, ok := skilltools.LoadNotificationFromResult(name, params, result); ok {
 			events <- Event{Type: EventSkillLoad, SkillName: skillName, SkillLoadStatus: "loaded"}
@@ -333,7 +336,9 @@ func (e subtaskExecutor) ExecuteTool(ctx context.Context, call runner.ToolExecut
 	if err := ctx.Err(); err != nil {
 		return tools.ErrorResult(err.Error())
 	}
+	execStarted := time.Now()
 	res := e.agent.tools.Execute(ctx, tools.Call{ID: call.ID, Name: name, Params: params, Intent: call.Intent, AssistantContext: call.AssistantContext})
+	res.Duration = time.Since(execStarted)
 	if !res.IsError {
 		res.Content = guard.MaskSensitiveContent(res.Content)
 	}
@@ -428,7 +433,7 @@ func (s subtaskSink) ToolCall(call runner.ToolCallEvent) {
 	s.events <- Event{Type: EventToolCall, ToolCallID: s.namespaced(call.ID), ToolName: call.Name, ToolParams: call.Params, ToolIntent: call.Intent}
 }
 func (s subtaskSink) ToolResult(result runner.ToolResultEvent) {
-	s.events <- Event{Type: EventToolResult, ToolCallID: s.namespaced(result.ID), ToolName: result.Name, ToolResult: result.Result, ToolError: result.Error, ToolMetadata: result.Metadata}
+	s.events <- Event{Type: EventToolResult, ToolCallID: s.namespaced(result.ID), ToolName: result.Name, ToolResult: result.Result, ToolError: result.Error, ToolMetadata: result.Metadata, ToolDuration: result.Duration}
 }
 func (s subtaskSink) namespaced(id string) string {
 	return "spawn:" + s.spawnID + ":" + id

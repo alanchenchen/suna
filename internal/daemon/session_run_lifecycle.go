@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/alanchenchen/suna/internal/protocol"
 	"github.com/google/uuid"
@@ -161,6 +162,7 @@ func (m *sessionManager) beginRunNoLock(connID string) (*sessionRuntime, string,
 	}
 	rt.runOwner = connID
 	rt.runID = uuid.NewString()
+	rt.runStartedAt = time.Now()
 	m.invalidateRuntimeUnloadNoLock(id)
 	rt.runState = protocol.AgentRunRunning
 	rt.phase = protocol.AgentRunPhaseModel

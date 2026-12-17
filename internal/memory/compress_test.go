@@ -135,7 +135,7 @@ func TestCompactGenerationUsesReasoningBudgetWithoutRetryingTruncation(t *testin
 			if err := c.Acquire(ctx); err != nil {
 				t.Fatal(err)
 			}
-			out, usage, err := c.Generate(ctx, compactTestBinding(t, server.URL, 128000), model.Invocation{}, plan)
+			out, usage, _, err := c.Generate(ctx, compactTestBinding(t, server.URL, 128000), model.Invocation{}, plan)
 			if (err != nil) != tt.truncateFirst || (!tt.truncateFirst && out.Summary != "facts") || (tt.truncateFirst && out.Summary != "") || sentBudget.Load() != int32(wantBudget) || requests.Load() != 1 {
 				t.Fatalf("output=%+v err=%v budget=%d requests=%d", out, err, sentBudget.Load(), requests.Load())
 			}
@@ -181,7 +181,7 @@ func TestCompactGenerationReturnsFailuresWithoutAnotherPaidRequest(t *testing.T)
 			if err := c.Acquire(ctx); err != nil {
 				t.Fatal(err)
 			}
-			out, _, err := c.Generate(ctx, compactTestBinding(t, server.URL, 32000), model.Invocation{}, plan)
+			out, _, _, err := c.Generate(ctx, compactTestBinding(t, server.URL, 32000), model.Invocation{}, plan)
 			if (err != nil) != tt.wantError || requests.Load() != int32(tt.wantRequests) {
 				t.Fatalf("out=%+v err=%v requests=%d", out, err, requests.Load())
 			}
@@ -213,7 +213,7 @@ func TestCompactGenerationCancellationDoesNotRetryOrLeakSlot(t *testing.T) {
 	done := make(chan error, 1)
 	binding := compactTestBinding(t, server.URL, 32000)
 	go func() {
-		_, _, err := c.Generate(ctx, binding, model.Invocation{}, plan)
+		_, _, _, err := c.Generate(ctx, binding, model.Invocation{}, plan)
 		done <- err
 	}()
 	select {
@@ -403,7 +403,7 @@ func TestReadCompactStreamRejectsMissingDoneAndRetainsUsage(t *testing.T) {
 				chunks <- chunk
 			}
 			close(chunks)
-			text, usage, err := readCompactStream(context.Background(), chunks, 1024)
+			text, usage, _, err := readCompactStream(context.Background(), chunks, 1024, time.Now())
 			if (err != nil) != tt.wantError || usage == nil || usage.OutputTokens != 123 {
 				t.Fatalf("text=%q usage=%+v err=%v", text, usage, err)
 			}

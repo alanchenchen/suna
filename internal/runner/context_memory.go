@@ -152,7 +152,7 @@ type CompactRequest struct {
 	// Project 复用本次已取得的只读背景，前后容量比较不重复触发画像使用副作用。
 	Project   func([]memory.Message) []model.Message
 	Commit    func(context.Context, string, []memory.Message) error
-	Usage     func(*model.Usage)
+	Usage     func(*model.Usage, model.RequestTiming)
 	ReadyOnly bool
 }
 
@@ -513,10 +513,10 @@ func pendingUser(messages []memory.Message) bool {
 	return false
 }
 func (m *ContextMemory) generate(ctx context.Context, c *memory.Compressor, q CompactRequest, candidate *compactCandidate) {
-	output, usage, err := c.Generate(ctx, q.Binding, q.Invocation, candidate.plan)
+	output, usage, timing, err := c.Generate(ctx, q.Binding, q.Invocation, candidate.plan)
 	candidate.cancel()
 	if usage != nil && q.Usage != nil {
-		q.Usage(usage)
+		q.Usage(usage, timing)
 	}
 	m.mu.Lock()
 	candidate.output = output

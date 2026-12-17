@@ -267,10 +267,10 @@ Attach response 中的 `current_run`、`run_id`、`assistant_buffer` 与 `reason
 
 各通知的关键可选字段（未列出的字段一律忽略）：
 
-- `agent.run`：`error` 是 `ModelError`（`kind/message/status_code/code/type/provider/model`），`run_error` 是 `{kind, model_ref}`；两者语义不同，见 protocol.md 错误模型。`attempt/delay_ms/elapsed_ms/budget_ms` 仅 `retrying` 时出现。
-- `agent.usage`：`context_tokens` 是最近一次请求的实际上下文，`estimated_context_tokens` 是估算值；两者都缺省时不要自行推算。`cache_read_tokens`/`cache_creation_tokens` 已包含在 `input_tokens` 内，汇总时不得重复相加。
-- `agent.tool_start`：`params` 是工具入参对象，`intent` 是可选意图描述。
-- `agent.tool_end`：`result` 是展示用文本（可能被截断），`result_truncated=true` 时 `result_bytes` 给出原始字节数；`error=true` 表示工具执行失败；`read_image` 的 `metadata` 为 `{kind:"image_loaded", images:[AttachmentRef...]}`。
+- `agent.run`：`error` 是 `ModelError`（`kind/message/status_code/code/type/provider/model`），`run_error` 是 `{kind, model_ref}`；两者语义不同，见 protocol.md 错误模型。`attempt/delay_ms/elapsed_ms/budget_ms` 仅 `retrying` 时出现；`duration_ms` 仅终态出现，是整个 run 的墙钟时间。
+- `agent.usage`：`context_tokens` 是最近一次请求的实际上下文，`estimated_context_tokens` 是估算值；两者都缺省时不要自行推算。`cache_read_tokens`/`cache_creation_tokens` 已包含在 `input_tokens` 内，汇总时不得重复相加。`duration_ms` 是本次物理请求耗时（不含重试等待），`first_token_ms` 是请求发出到首个可见 chunk 的耗时；速度由客户端用 tokens 计算。
+- `agent.tool_start`：`params` 是工具入参对象，`intent` 是可选意图描述；`run_id` 用于丢弃旧 run 的迟到事件。
+- `agent.tool_end`：`result` 是展示用文本（可能被截断），`result_truncated=true` 时 `result_bytes` 给出原始字节数；`error=true` 表示工具执行失败；`duration_ms` 是 Guard 通过后到工具返回的执行段耗时；`read_image` 的 `metadata` 为 `{kind:"image_loaded", images:[AttachmentRef...]}`。
 - `agent.ask_user`：`allow_custom=true` 表示除 `options` 外还接受自定义文本回答；`can_reply=false` 时本客户端只展示不回复。
 - `session.user_message`：`message_id`/`client_msg_id` 用于与 steering 消息关联；普通消息可能只有 `parts`。
 
@@ -375,10 +375,10 @@ presence 语义：`title`/`model_ref` 字段缺失与显式 `null`/空串不同�
 无 params。返回当前 daemon 进程的用量摘要：
 
 ```json
-{"today":{"input_tokens":100,"output_tokens":50,"requests":2},"week":{...},"month":{...}}
+{"today":{"input_tokens":100,"output_tokens":50,"cache_read_tokens":80,"cache_creation_tokens":10,"duration_ms":4200,"requests":2},"week":{...},"month":{...}}
 ```
 
-三个周期字段结构相同（`input_tokens` / `output_tokens` / `requests`）。
+三个周期字段结构相同（`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_creation_tokens` / `duration_ms` / `requests`）；命中率与平均耗时由客户端计算。
 
 ### daemon.status
 

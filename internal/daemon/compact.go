@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/alanchenchen/suna/internal/agent"
 	"github.com/alanchenchen/suna/internal/logging"
@@ -97,6 +98,7 @@ func (s *service) handleCompact(ctx context.Context, req protocol.Request, _ pro
 	var id string
 	var run func() error
 	var reserveErr error
+	started := time.Now()
 	rt, sessionID, runID, err := s.daemon.sessions.beginRunWithNotification(req.ConnID, func(current *sessionRuntime, session, runID string) {
 		id, run, reserveErr = current.agent.ReserveCompact(ctx)
 		if reserveErr != nil {
@@ -151,7 +153,7 @@ func (s *service) handleCompact(ctx context.Context, req protocol.Request, _ pro
 			}
 			s.bindMemoryNotifications(sessionID, rt)
 			s.daemon.sessions.setStatusIfCurrentRun(sessionID, runID, sessionIdle)
-			s.emitAgentRun(context.Background(), sessionID, req.ConnID, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: final, Phase: protocol.AgentRunPhaseCompact})
+			s.emitAgentRun(context.Background(), sessionID, req.ConnID, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: final, Phase: protocol.AgentRunPhaseCompact, DurationMs: time.Since(started).Milliseconds()})
 		})
 		emit(context.Background(), multiSink(s.daemon.sessions.sinksForSession(s.daemon, sessionID)), protocol.NotifyCompactState, compactStatePayload(sessionID, state))
 		s.daemon.broadcastSessionState(context.Background(), sessionID)

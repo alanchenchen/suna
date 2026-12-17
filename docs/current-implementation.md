@@ -88,7 +88,7 @@ Runner 对主循环中的 model request 做内置 recovery：在尚未产生 ass
 
 当前多模型智能选择主要用于 subtask：主 Agent 可查看经过 `subtask_for` 可见性过滤后的可用模型、上下文窗口、strengths 和多模态能力，然后在 `spawn` 时选择模型。每个 session 在创建时从 `active_model` 取得初始 `model_ref`，后续主对话、Guard Smart Review、Skill LLM Review、上下文压缩和记忆候选提取都使用该 session 的显式模型绑定；memory worker 则使用候选队列持久化的 `model_ref`。运行期不会回退到 `active_model`。
 
-`llm.log` 中的 `request_prepare` 由 Runner 记录，用于对比 Suna 请求前的 `estimated_context_tokens`、`estimator_safety_tokens`、`compact_context_tokens` 和 `input_limit`；canonical `request` 由 Router 统一记录，覆盖 chat、subtask、Guard、Skill、compact 和 memory 等所有经 Router 的单次物理 LLM 请求，并包含 `provider`、`protocol`、`model_ref`、`model` 以及 provider 返回的 usage。Runner recovery 语义另由 `llm/recovery` 记录，避免把 retry attempt 等 runner 状态塞进 Router 或 `CompletionRequest`。
+`llm.log` 中的 `request_prepare` 由 Runner 记录，用于对比 Suna 请求前的 `estimated_context_tokens`、`estimator_safety_tokens`、`compact_context_tokens` 和 `input_limit`；canonical `request` 由 Router 统一记录，覆盖 chat、subtask、Guard、Skill、compact 和 memory 等所有经 Router 的单次物理 LLM 请求，并包含 `provider`、`protocol`、`model_ref`、`model`、`first_token_ms` 以及 provider 返回的 usage。Runner recovery 语义另由 `llm/recovery` 记录，避免把 retry attempt 等 runner 状态塞进 Router 或 `CompletionRequest`。
 
 ## Agent / Runner / Tool
 

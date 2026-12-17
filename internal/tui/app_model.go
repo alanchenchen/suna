@@ -139,7 +139,7 @@ type TUI struct {
 	lastOutputTok    int
 	lastCachedTok    int
 	lastDuration     time.Duration
-	lastTokensPerSec float64
+	lastFirstToken   time.Duration
 	hasUsage         bool
 	contextTokens    int
 	contextWindow    int

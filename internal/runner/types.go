@@ -88,6 +88,8 @@ type ToolResultEvent struct {
 	Result   string
 	Error    bool
 	Metadata map[string]any
+	// Duration 是 Guard 通过后到工具返回的执行段墙钟时间。
+	Duration time.Duration
 }
 
 type UsageEvent struct {
@@ -98,7 +100,10 @@ type UsageEvent struct {
 	ContextTokens          int
 	EstimatedContextTokens int
 	ContextWindow          int
-	Duration               time.Duration
+	// Duration 是本次物理模型请求从发出到流结束的墙钟时间，不含重试等待。
+	Duration time.Duration
+	// FirstToken 是请求发出到首个可见 chunk 的时长；无可见输出时为 0。
+	FirstToken time.Duration
 }
 
 // ToolExecution 是一次具体工具调用的不可变上下文。
@@ -118,7 +123,7 @@ type ToolExecutor interface {
 }
 
 type UsageSink interface {
-	RecordUsage(ctx context.Context, modelID string, usage *model.Usage)
+	RecordUsage(ctx context.Context, modelID string, usage *model.Usage, timing model.RequestTiming)
 }
 
 type Hooks struct {
