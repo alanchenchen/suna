@@ -82,6 +82,10 @@ func (p *AnthropicAdapter) Complete(ctx context.Context, req CompletionRequest) 
 		return nil, err
 	}
 
+	if scope := req.Invocation.SessionScope; scope != "" {
+		opts = append(opts, option.WithHeader(sessionIDHeader, scope))
+	}
+
 	ch := make(chan Chunk, adapterChunkBuffer)
 	go func() {
 		defer close(ch)

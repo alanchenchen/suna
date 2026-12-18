@@ -65,6 +65,10 @@ func (p *OpenAIResponsesAdapter) Complete(ctx context.Context, req CompletionReq
 		return nil, err
 	}
 
+	if scope := req.Invocation.SessionScope; scope != "" {
+		opts = append(opts, option.WithHeader(sessionIDHeader, scope))
+	}
+
 	ch := make(chan Chunk, adapterChunkBuffer)
 	go func() {
 		defer close(ch)
