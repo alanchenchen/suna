@@ -147,7 +147,8 @@ go test ./internal/memory -run '^$' -bench '^BenchmarkLargeSessionMemory$' -benc
 - tool schema 由 `tools.Manager` 统一维护，顺序和 schema 尽量稳定。
 - tool definitions 每次请求都计入上下文，因此 description 和参数说明保持紧凑、单意，避免冗长重复；默认值/上限统一写成 `Default X, max Y` 形式。
 - user profile memory 靠近 latest user，而不是插在 prior conversation 前破坏大段前缀。
-- Suna 不默认注入 provider-specific `cache_control` / `prompt_cache_key`，避免为单个厂商破坏 OpenAI-compatible 通用结构。
+- Suna 不注入 Anthropic `cache_control`：当前 SDK 固定 `anthropic-version: 2023-06-01`，该版本面没有顶层字段，块级断点则需要按模型逐个验证；等 SDK 版本面明确后再开启。
+- OpenAI 系协议发送 `prompt_cache_key`，按端点、模型、会话和 purpose 分片。各 purpose 的 system 前缀互不重叠，共用分片只会让可复用前缀失配。
 
 相关文档：
 
@@ -408,7 +409,7 @@ transcript viewport window 使用内容签名：window start/end、width/height�
 - 不把 streaming 文本改成高频 Markdown 渲染。
 - 不靠明显降帧、延迟 chunk 或用户可感知的输出合并解决性能。
 - 不自己实现 terminal renderer、mouse protocol、clipboard 或原生 scrollback 双模式。
-- 不默认加入 provider-specific prompt cache 字段。
+- 不注入协议未定义或当前版本面不支持的厂商专属请求字段。
 - 不把完整会话历史、完整 tool result 或完整 rendered transcript 无限塞进模型上下文或 viewport。
 - 不把 TUI 展示裁剪升级成 daemon transcript 归档；不同 UI 可以有自己的展示缓存策略。
 

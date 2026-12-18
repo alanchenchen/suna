@@ -2,9 +2,7 @@ package model
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -28,7 +26,7 @@ func NewOpenAIResponsesAdapter(spec AdapterSpec, deps AdapterDependencies) *Open
 	// 关闭 SDK 隐式重试，避免一次 Suna Complete 在上游产生多次不可见请求；
 	// 未来如需重试应由 Suna 自己实现并记录日志。
 	client := openai.NewClient(option.WithAPIKey(spec.APIKey), option.WithBaseURL(spec.BaseURL), option.WithHTTPClient(httpClient), option.WithMaxRetries(0))
-	cacheNamespace := responseCacheNamespace(spec)
+	cacheNamespace := promptCacheNamespace("openai-responses", spec.BaseURL, spec.ModelID)
 	return &OpenAIResponsesAdapter{client: client, model: spec.ModelID, contextWindow: spec.ContextWindow, maxOutputTokens: spec.MaxOutputTokens, media: deps.MediaResolver, cacheNamespace: cacheNamespace}
 }
 
@@ -48,7 +46,7 @@ func (p *OpenAIResponsesAdapter) Complete(ctx context.Context, req CompletionReq
 		MaxOutputTokens:   openai.Int(int64(maxTokens)),
 		ParallelToolCalls: openai.Bool(true),
 	}
-	if cacheKey := p.promptCacheKey(req); cacheKey != "" {
+	if cacheKey := promptCacheKey(p.cacheNamespace, req.Invocation.SessionScope, req.Purpose); cacheKey != "" {
 		params.PromptCacheKey = openai.String(cacheKey)
 	}
 	if req.System != "" {
@@ -121,19 +119,6 @@ func (p *OpenAIResponsesAdapter) Complete(ctx context.Context, req CompletionReq
 		ch <- Chunk{Done: true, Finish: finish}
 	}()
 	return ch, nil
-}
-
-func responseCacheNamespace(spec AdapterSpec) string {
-	sum := sha256.Sum256([]byte("suna:openai-responses:v1\x00" + spec.BaseURL + "\x00" + spec.ModelID))
-	return hex.EncodeToString(sum[:16])
-}
-
-func (p *OpenAIResponsesAdapter) promptCacheKey(req CompletionRequest) string {
-	if req.Invocation.SessionScope == "" || req.Purpose == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte("suna:prompt-cache:v1\x00" + p.cacheNamespace + "\x00" + req.Invocation.SessionScope + "\x00" + req.Purpose))
-	return "suna-" + hex.EncodeToString(sum[:16])
 }
 
 func responsesGeneratedKeys() map[string]bool {

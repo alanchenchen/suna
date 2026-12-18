@@ -19,6 +19,7 @@ type OpenAIChatAdapter struct {
 	contextWindow   int
 	maxOutputTokens int
 	media           MediaResolver
+	cacheNamespace  string
 }
 
 func NewOpenAIChatAdapter(spec AdapterSpec, deps AdapterDependencies) *OpenAIChatAdapter {
@@ -29,7 +30,7 @@ func NewOpenAIChatAdapter(spec AdapterSpec, deps AdapterDependencies) *OpenAICha
 	if spec.BaseURL != "" {
 		opts = append(opts, option.WithBaseURL(spec.BaseURL))
 	}
-	return &OpenAIChatAdapter{client: openai.NewClient(opts...), model: spec.ModelID, contextWindow: spec.ContextWindow, maxOutputTokens: spec.MaxOutputTokens, media: deps.MediaResolver}
+	return &OpenAIChatAdapter{client: openai.NewClient(opts...), model: spec.ModelID, contextWindow: spec.ContextWindow, maxOutputTokens: spec.MaxOutputTokens, media: deps.MediaResolver, cacheNamespace: promptCacheNamespace("openai-chat", spec.BaseURL, spec.ModelID)}
 }
 
 func (p *OpenAIChatAdapter) Complete(ctx context.Context, req CompletionRequest) (<-chan Chunk, error) {
@@ -49,6 +50,9 @@ func (p *OpenAIChatAdapter) Complete(ctx context.Context, req CompletionRequest)
 		StreamOptions: openai.ChatCompletionStreamOptionsParam{
 			IncludeUsage: openai.Bool(true),
 		},
+	}
+	if cacheKey := promptCacheKey(p.cacheNamespace, req.Invocation.SessionScope, req.Purpose); cacheKey != "" {
+		params.PromptCacheKey = openai.String(cacheKey)
 	}
 	if req.Temperature != nil {
 		params.Temperature = openai.Float(*req.Temperature)
@@ -114,7 +118,7 @@ func (p *OpenAIChatAdapter) Complete(ctx context.Context, req CompletionRequest)
 }
 
 func chatGeneratedKeys() map[string]bool {
-	return map[string]bool{"model": true, "messages": true, "max_tokens": true, "temperature": true, "stream": true, "stream_options": true, "tools": true}
+	return map[string]bool{"model": true, "messages": true, "max_tokens": true, "temperature": true, "stream": true, "stream_options": true, "tools": true, "prompt_cache_key": true}
 }
 
 func chatReasoningContent(delta openai.ChatCompletionChunkChoiceDelta) string {
