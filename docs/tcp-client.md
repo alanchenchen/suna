@@ -173,10 +173,12 @@ TCP client 连接后，必须先发送：
     "notifications":["agent.delta","agent.run","agent.steering","config.state"],
     "features":["agent.steer.text","config.model.auth_mode.bearer"]
   },
-  "content_sources":{"text":true,"image_path":true,"image_url":true},
-  "limits":{"max_tool_result_bytes":16384,"max_steering_messages":32,"max_steering_bytes":65536}
+  "content_sources":{"text":true,"image_path":true,"image_url":true,"image_attachment":true},
+  "limits":{"max_tool_result_bytes":16384,"max_steering_messages":32,"max_steering_bytes":65536,"max_image_bytes":10485760}
 }
 ```
+
+`content_sources` 是 `agent.sendMessage` 支持的图片引用来源：`text` 文本；`image_path` 本地路径（`kind:"path"`）；`image_url` http(s) URL（`kind:"url"`）；`image_attachment` 会话附件目录内的文件（`kind:"attachment"`，只能位于 daemon 的 attachments 目录，TUI/App 粘贴图片使用该来源）。`limits` 是协议层硬限制：`max_tool_result_bytes` 单次工具结果截断字节数；`max_steering_messages` / `max_steering_bytes` 运行中消息条数与总字节数上限；`max_image_bytes` 单张图片最大字节数（超出直接拒绝）。
 
 客户端应缓存三组清单，并封装统一判断：
 
@@ -396,7 +398,8 @@ result 字段：
 | `agent_status` | string | 当前 agent 状态。 |
 | `provider` / `model` | string? | 默认模型信息。 |
 | `context_tokens` / `context_window` | int? | 默认模型的上下文统计。 |
-| `memory` / `sessions` / `usage_today` | object? | 仅 `detail=true` 时出现。 |
+| `memory` / `sessions` / `usage_today` | object? | 仅 `detail=true` 时出现。`memory` 为 `{active, core, queued}`；`sessions` 为 `{active, completed, last_id?}`；`usage_today` 为今日 `UsagePeriod`（`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_creation_tokens` / `duration_ms` / `requests`）。 |
+| `triggers` | int | 预留字段，当前恒为 0。 |
 
 ### config.get
 
@@ -404,7 +407,7 @@ result 字段：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `models` | array | 模型条目数组，字段见第 8 节 `config.get` 模型对象。 |
+| `models` | array | 模型条目数组，字段见下方模型对象表。 |
 | `active_model` | string | 当前激活模型的 `model_ref`。 |
 | `locale` / `theme` / `guard_mode` / `workspace` | string? | 通用配置。 |
 
@@ -414,7 +417,7 @@ result 字段：
 
 | action | 必填 params | 语义 |
 |---|---|---|
-| `upsert_model` | `model`（见第 8 节模型对象） | 创建或更新模型；`model_ref` 指定更新目标，缺省表示新建。 |
+| `upsert_model` | `model`（见下方模型对象表） | 创建或更新模型；`model_ref` 指定更新目标，缺省表示新建。 |
 | `delete_model` | `model_ref` | 删除指定模型；若它是激活模型，daemon 自动切换到剩余第一个模型。 |
 | `activate_model` | `active_model` | 切换默认模型；模型必须存在。 |
 | `update_general` | `locale` / `theme` / `guard_mode` / `workspace` 中至少一项 | 更新通用配置；字段缺失表示不修改。 |
@@ -426,13 +429,31 @@ result 字段：
 
 所有 action 成功后都返回更新后的完整配置（同 `config.get` result），并向所有客户端广播 `config.state`。
 
+#### 模型对象（`ConfigModel`）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `provider` | string | 凭证命名空间与 `model_ref` 前缀。 |
+| `protocol` | string | `openai_chat` / `openai_responses` / `anthropic`。 |
+| `auth_mode` | string | `default` / `bearer` / `both`；`bearer`/`both` 仅 Anthropic 支持，由 catalog feature 控制。 |
+| `model` | string | 模型 ID；与 `provider` 组成 `model_ref="provider/model"`。 |
+| `base_url` | string | 模型请求端点。 |
+| `context_window` | int | 上下文窗口 token 数。 |
+| `max_output_tokens` | int | 单次请求最大输出 token 数。 |
+| `strengths` | string[] | 能力描述，供主 Agent 选择 subtask 模型。 |
+| `subtask_for` | string[] | subtask 候选可见性 glob 过滤器。 |
+| `reasoning` | object | 协议相关 reasoning 扩展字段。 |
+| `temperature` | float? | 模型级采样温度；省略或 `null` 表示未配置。 |
+| `has_api_key` | bool? | 该 provider 是否已保存 API Key（仅响应）。 |
+| `api_key_hint` | string? | 脱敏 Key 提示（仅响应，不可回写）。 |
+
 ### config.discoverModels
 
 ```json
 {"jsonrpc":"2.0","id":9,"method":"config.discoverModels","params":{"provider":"example-provider"}}
 ```
 
-同步响应 `{"status":"processing"}` 只表示已受理；结果通过 `config.models_result` 通知回传 `{provider, models, error_message}`。详见第 8 节。
+同步响应 `{"status":"processing"}` 只表示已受理；结果通过 `config.models_result` 通知回传 `{provider, models, error_message}`。详见本文后的 `config.discoverModels` 说明。
 
 ### memory.list / memory.delete / memory.clear
 

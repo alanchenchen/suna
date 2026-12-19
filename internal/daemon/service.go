@@ -15,6 +15,7 @@ import (
 	"github.com/alanchenchen/suna/internal/config"
 	"github.com/alanchenchen/suna/internal/logging"
 	"github.com/alanchenchen/suna/internal/mcp"
+	"github.com/alanchenchen/suna/internal/media"
 	"github.com/alanchenchen/suna/internal/memory"
 	"github.com/alanchenchen/suna/internal/model"
 	"github.com/alanchenchen/suna/internal/protocol"
@@ -221,8 +222,13 @@ func (s *service) handleRuntimeHello(req protocol.Request) (protocol.RuntimeHell
 		RuntimeVersion: version.Current(),
 		Transport:      transport,
 		Catalog:        protocol.CurrentRuntimeCatalog(),
-		ContentSources: map[string]bool{"text": true, "image_path": true, "image_url": true},
-		Limits:         map[string]int{"max_tool_result_bytes": maxToolResultBytes, "max_steering_messages": agent.MaxSteeringMessages, "max_steering_bytes": agent.MaxSteeringBytes},
+		ContentSources: map[string]bool{"text": true, "image_path": true, "image_url": true, "image_attachment": true},
+		Limits: map[string]int{
+			"max_tool_result_bytes": maxToolResultBytes,
+			"max_steering_messages": agent.MaxSteeringMessages,
+			"max_steering_bytes":    agent.MaxSteeringBytes,
+			"max_image_bytes":       int(media.MaxImageBytes),
+		},
 	}, nil
 }
 

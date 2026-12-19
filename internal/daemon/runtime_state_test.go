@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/alanchenchen/suna/internal/media"
 	"github.com/alanchenchen/suna/internal/protocol"
 )
 
@@ -116,5 +117,13 @@ func TestRuntimeHelloReturnsRuntimeCatalogWithoutVersionGate(t *testing.T) {
 		!slices.Contains(hello.Catalog.Notifications, protocol.NotifyAgentRun) ||
 		!slices.Contains(hello.Catalog.Features, protocol.FeatureRunSteeringText) {
 		t.Fatalf("runtime.hello catalog = %#v", hello.Catalog)
+	}
+	for _, source := range []string{"text", "image_path", "image_url", "image_attachment"} {
+		if !hello.ContentSources[source] {
+			t.Fatalf("runtime.hello content_sources missing %q: %#v", source, hello.ContentSources)
+		}
+	}
+	if got, want := hello.Limits["max_image_bytes"], int(media.MaxImageBytes); got != want {
+		t.Fatalf("runtime.hello limits max_image_bytes = %d, want %d", got, want)
 	}
 }

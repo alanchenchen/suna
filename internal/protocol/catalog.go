@@ -9,11 +9,13 @@ type RuntimeCatalog struct {
 }
 
 const (
-	FeatureRunSteeringText     = "agent.steer.text"
-	FeatureModelAuthModeBearer = "config.model.auth_mode.bearer"
-	FeatureModelAuthModeBoth   = "config.model.auth_mode.both"
-	FeatureProjectSkills       = "skill.project"
-	FeatureSessionHandoff      = "session.handoff"
+	FeatureRunSteeringText           = "agent.steer.text"
+	FeatureModelAuthModeBearer       = "config.model.auth_mode.bearer"
+	FeatureModelAuthModeBoth         = "config.model.auth_mode.both"
+	FeatureModelTemperature          = "config.model.temperature"
+	FeatureAttachPendingInteractions = "session.attach.pending_interactions"
+	FeatureProjectSkills             = "skill.project"
+	FeatureSessionHandoff            = "session.handoff"
 )
 
 var runtimeCatalogMethods = []string{
@@ -74,6 +76,8 @@ var runtimeCatalogFeatures = []string{
 	FeatureRunSteeringText,
 	FeatureModelAuthModeBearer,
 	FeatureModelAuthModeBoth,
+	FeatureModelTemperature,
+	FeatureAttachPendingInteractions,
 	FeatureSessionHandoff,
 	FeatureProjectSkills,
 }

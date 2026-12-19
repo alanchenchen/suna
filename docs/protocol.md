@@ -86,6 +86,21 @@ TCP client 连接后，第一条 request 必须是 `runtime.hello`。请求只�
 
 客户端应按清单渐进启用功能，不应根据 `runtime_version` 推断能力。`runtime_version` 只用于展示和诊断。
 
+```json
+{
+  "runtime_version":"v0.x.x",
+  "transport":"tcp",
+  "catalog":{"methods":[...],"notifications":[...],"features":[...]},
+  "content_sources":{"text":true,"image_path":true,"image_url":true,"image_attachment":true},
+  "limits":{"max_tool_result_bytes":16384,"max_steering_messages":32,"max_steering_bytes":65536,"max_image_bytes":10485760}
+}
+```
+
+- `content_sources`：`agent.sendMessage` 接受的 `parts` 媒体来源；`text` 文本，`image_path` 本地路径（`kind:"path"`），`image_url` http(s) URL（`kind:"url"`），`image_attachment` 附件目录内文件（`kind:"attachment"`）。客户端按此门控输入入口。
+- `limits`：协议硬限制；`max_tool_result_bytes` 工具结果展示截断，`max_steering_messages` / `max_steering_bytes` 运行中消息上限，`max_image_bytes` 单张图片字节上限。
+- `metadata` 预留给未来诊断，客户端不得依赖。
+- `parts` 中图片的 `source` 为 `AttachmentRef`：`kind`（`path` / `url` / `attachment`）、`path`、`url`、`mime_type`、`name`、`size`；只有对应来源字段有值。`size` 为字节数。
+
 ### Methods
 
 | Method | 语义 |
@@ -283,6 +298,8 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | `agent.steer.text` | `agent.steer`、`agent.steerRemove`、`agent.steering` |允许 current run owner 排队和撤回纯文本消息。缺失时隐藏运行中输入。 |
 | `config.model.auth_mode.bearer` | `ConfigModel.auth_mode="bearer"` |在 Anthropic 模型配置中提供 Bearer 选项。 |
 | `config.model.auth_mode.both` | `ConfigModel.auth_mode="both"` |提供双认证头选项；只应向已知兼容端点展示。 |
+| `config.model.temperature` | `ConfigModel.temperature` |支持读写模型级采样温度；缺失时隐藏温度编辑入口。 |
+| `session.attach.pending_interactions` | `CurrentRunView.pending_asks`、`pending_guards` |重新 attach 时按快照恢复挂起的 ask/guard 交互卡片。 |
 | `session.handoff` | multi-attach、`can_control`、`can_reply` |允许 observer 在 owner 离开后接管交互。 |
 | `skill.project` | `skill.list` 的 project scope、精确 `path` |展示项目 Skill，且不提供 toggle。 |
 
@@ -554,6 +571,8 @@ TUI 的“本会话 / 已加入 / 观察中”是 UI 根据 attach 方式、clie
 - `attachment.status` / `attachment.clear`；
 - `debug.*`；
 - local transport endpoint、PID 文件、Named Pipe / Unix socket 细节。
+
+内部管理接口的字段仅供官方 TUI/local CLI 使用，第三方客户端不得依赖：`attachment.status` 返回 `{session_id, root, bytes, count}`；`attachment.clear` 返回 `{session_id, root, bytes_removed, count_removed, bytes, count}`；`debug.memory` 返回 `{timestamp, pid, heap_alloc, heap_inuse, heap_idle, heap_released, sys, num_gc, goroutines}`。
 
 关于 `daemon.full_status`：它不在公开 Catalog 中，schema 不承诺稳定；但 daemon 当前会在 run 生命周期结束、config 变更等时机向所有已连接客户端广播它（携带与 `daemon.status detail=true` 相同的结构）。第三方客户端可以监听它刷新状态，但必须按"忽略未知字段"原则处理，且不应将业务逻辑绑定在它必然到达的假设上；公开的替代是主动调用 `daemon.status`。
 
