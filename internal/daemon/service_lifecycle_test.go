@@ -648,3 +648,38 @@ func TestSnapshotProjectsObservationLabelsWithoutModelEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestAttachSnapshotRestoresPendingInteractionForCurrentClient(t *testing.T) {
+	ctx := context.Background()
+	manager := newTestSessionManager(t)
+	d := &Daemon{sessions: manager, sinks: map[string]protocol.EventSink{}}
+	svc := newService(d)
+	snapshot, err := manager.create(ctx, "owner", t.TempDir(), "")
+	if err != nil {
+		t.Fatalf("create error = %v", err)
+	}
+	if _, _, _, err := manager.beginRun("owner"); err != nil {
+		t.Fatalf("beginRun error = %v", err)
+	}
+	manager.setStatus(snapshot.Session.ID, sessionWaiting)
+
+	askCh := make(chan string, 1)
+	svc.pendingAsks.Store("ask-1", pendingInteraction{
+		sessionID: snapshot.Session.ID, ownerID: "owner", reply: askCh,
+		ask: &protocol.AskUserParams{ID: "ask-1", SessionID: snapshot.Session.ID, Question: "continue?", Options: []string{"yes", "no"}},
+	})
+
+	// owner 不在线时，新 attach 的客户端接管 runOwner 并按当前连接获得 can_reply。
+	manager.detach("owner")
+	result, err := svc.handleSessionAttach(ctx, protocol.Request{ConnID: "joined", Params: protocol.SessionAttachParams{SessionID: snapshot.Session.ID}})
+	if err != nil {
+		t.Fatalf("attach error = %v", err)
+	}
+	joined := result.(protocol.SessionSnapshot)
+	if joined.CurrentRun == nil || len(joined.CurrentRun.PendingAsks) != 1 {
+		t.Fatalf("attach snapshot pending asks = %+v, want one restored interaction", joined.CurrentRun)
+	}
+	if ask := joined.CurrentRun.PendingAsks[0]; ask.ID != "ask-1" || !ask.CanReply || ask.Question != "continue?" {
+		t.Fatalf("pending ask = %+v, want can_reply for attached client", ask)
+	}
+}

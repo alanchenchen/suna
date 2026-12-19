@@ -80,7 +80,7 @@ TUI 重构或 UI 交互调整不应改变 daemon 的业务语义。
 当前版本是单 daemon、多 session 形态：daemon 可以持有多个持久化 session；每个 session 同一时间最多一个 active run，并按需建立自己的 session runtime。不提供 trigger/cowork/perception 等长期后台任务。daemon 启动分为核心就绪与后台资源两个边界：配置、SQLite、Router、Prompt、Skill Catalog、内置工具和 transport/PID 必须同步完成；MCP、memory worker 与维护任务在核心 ready 后由 daemon context 管理并异步启动。
 
 - daemon core ready 不等待 MCP 子进程或网络握手；单个 MCP 以 `disabled / starting / active / error` 独立演进，失败不阻塞 Session、内置工具和 Agent 主流程。
-- local 与 TCP transport 都使用 `idle_exit`：打开 TUI、执行 `suna serve` 或第三方 client 接入时，若 daemon 未运行会自动后台启动；最后一个客户端断开后，daemon 进入短暂宽限期，如果没有新连接，会取消当前 agent run 并退出。
+- local 与 TCP transport 都使用 `idle_exit`：打开 TUI、执行 `suna serve` 或第三方 client 接入时，若 daemon 未运行会自动后台启动；最后一个客户端断开后，只有 `running` / `compacting` 这类无需用户参与的后台 run 会保活，进入短暂宽限期；如果没有新连接且没有这类后台 run，取消剩余等待中的 run 并退出。
 - `suna stop`、`SIGTERM`、`SIGINT` 也会进入同一类关闭流程。
 
 未来如果引入 trigger/cowork/perception，再通过明确的 activity/drain 机制扩展生命周期，不应把业务收尾隐式塞进资源 `Close`。

@@ -72,6 +72,9 @@ func (s *service) handleSessionAttach(ctx context.Context, req protocol.Request)
 	if err != nil {
 		return nil, protocol.InternalError(err.Error())
 	}
+	if snapshot.CurrentRun != nil {
+		snapshot.CurrentRun.PendingAsks, snapshot.CurrentRun.PendingGuards = s.pendingSnapshot(req.ConnID, snapshot.Session.ID)
+	}
 	if oldSessionID != "" && oldSessionID != snapshot.Session.ID {
 		s.broadcastSessionState(ctx, oldSessionID)
 	}

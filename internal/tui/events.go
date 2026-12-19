@@ -421,6 +421,14 @@ func (t *TUI) handleAskUserNotification(p protocol.AskUserParams) {
 		t.resetPhase()
 		return
 	}
+	// 快照恢复与实时通知可能带来同一个 ask：同 ID 已挂起时只同步焦点，不重复建卡或追加提问文本。
+	if t.chat.HasInteraction(p.ID) {
+		if activeAskAllowCustom(t.chat.ActiveAsk()) {
+			_ = t.syncInputFocus()
+		}
+		t.syncContent()
+		return
+	}
 	t.chat.EnqueueAskUser(p)
 	if activeAskAllowCustom(t.chat.ActiveAsk()) {
 		_ = t.syncInputFocus()
@@ -444,6 +452,11 @@ func (t *TUI) handleGuardConfirmNotification(p protocol.GuardConfirmParams) {
 	if !p.CanReply {
 		t.appendNonToolMessage(chatMsg{Role: "system", Content: t.tr("handoff.waiting_owner")})
 		t.resetPhase()
+		return
+	}
+	// 同 ID 快照恢复与实时通知去重，不重复排队。
+	if t.chat.HasInteraction(p.ID) {
+		t.syncContent()
 		return
 	}
 	t.enqueueGuardConfirm(&guardConfirmView{ID: p.ID, ToolCallID: p.ToolCallID, Tool: p.Tool, Params: p.Params, ReadOnly: p.ReadOnly, Reason: p.Reason, ReviewCode: p.ReviewCode, ReviewMessage: p.ReviewMessage})
@@ -638,6 +651,8 @@ func (t *TUI) applySessionSnapshot(p protocol.SessionSnapshot) bool {
 		t.handoffRole = handoffRoleHost
 	}
 	if previousSessionID != p.Session.ID {
+		// 会话切换时旧会话的挂起 ask/guard 必须清掉；新会话 pending 由下面的快照恢复。
+		t.chat.ClearRunInteractions()
 		t.clearTranscriptManualScroll()
 		t.completedRunID = ""
 		t.cancelNoticeRunID = ""
@@ -727,6 +742,8 @@ func (t *TUI) applySessionSnapshot(p protocol.SessionSnapshot) bool {
 		if currentRun.AssistantBuffer != "" {
 			t.appendStreamMessage("assistant", currentRun.AssistantBuffer)
 		}
+		// 切回正在等待 ask/guard 的会话时，用快照恢复待回复卡片；与实时通知同 ID 去重。
+		t.restorePendingInteractions(currentRun.PendingAsks, currentRun.PendingGuards)
 	}
 	if p.Compact != nil {
 		// 快照只恢复当前候选小状态，不重放历史成果或旧占用。
@@ -738,6 +755,21 @@ func (t *TUI) applySessionSnapshot(p protocol.SessionSnapshot) bool {
 	t.chat.ResumeAvailable = false
 	t.forceScrollToBottomOnNextSync()
 	return switched
+}
+
+// restorePendingInteractions 把 attach 快照中的待回复交互放回输入区；与实时通知共享
+// 同一套接受规则，非可回复观察者只留下等待提示，不生成可点击卡片。
+func (t *TUI) restorePendingInteractions(asks []protocol.AskUserParams, guards []protocol.GuardConfirmParams) {
+	for _, ask := range asks {
+		t.handleAskUserNotification(ask)
+	}
+	for _, guard := range guards {
+		t.handleGuardConfirmNotification(guard)
+	}
+	if t.chat.ActiveInteractionKind() != chatpage.InteractionNone {
+		_ = t.syncInputFocus()
+		t.syncContent()
+	}
 }
 
 func (t *TUI) handleDaemonFullStatusNotification(p protocol.DaemonStatusParams) {

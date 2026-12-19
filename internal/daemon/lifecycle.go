@@ -95,9 +95,10 @@ func (l *Lifecycle) evaluate(noClientSince time.Time) lifecycleDecision {
 	if l.daemon.hasActiveConnection() {
 		return lifecycleDecision{keep: true}
 	}
-	// 所有 transport 断开后，仍有 run 在执行时 daemon 必须常驻：
+	// 所有 transport 断开后，仍有可自行收敛的后台 run（running/compacting）时 daemon 必须常驻：
 	// detach 不取消 run，run 跑完前退出会丢失任务结果。
-	if l.daemon.sessions != nil && l.daemon.sessions.hasActiveRun() {
+	// waiting 需要客户端回复才能推进，不阻塞退出，退出路径会统一取消它。
+	if l.daemon.sessions != nil && l.daemon.sessions.hasRunnableWork() {
 		return lifecycleDecision{keep: true}
 	}
 	for _, info := range infos {

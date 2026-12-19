@@ -37,6 +37,22 @@ func (m *Model) ActiveInteractionKind() InteractionKind {
 
 func (m *Model) HasBlockingInteraction() bool { return m.ActiveInteraction != nil }
 
+// HasInteraction 判断同 ID 交互是否已经挂起，供快照恢复与重复通知去重。
+func (m *Model) HasInteraction(id string) bool {
+	if id == "" {
+		return false
+	}
+	if m.ActiveInteraction != nil && m.ActiveInteraction.ID == id {
+		return true
+	}
+	for _, i := range m.InteractionQueue {
+		if i.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) ActiveGuard() *GuardConfirmView {
 	if m.ActiveInteraction == nil || m.ActiveInteraction.Kind != InteractionGuardConfirm {
 		return nil

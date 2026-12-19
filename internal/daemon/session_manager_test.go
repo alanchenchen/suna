@@ -387,32 +387,37 @@ func TestSessionManagerAttachKeepsRunOwnerWhenOriginalStillOnline(t *testing.T) 
 	}
 }
 
-func TestSessionManagerHasActiveRun(t *testing.T) {
+func TestSessionManagerHasRunnableWork(t *testing.T) {
 	ctx := context.Background()
 	m := newTestSessionManager(t)
 	snap, err := m.create(ctx, "client-a", t.TempDir(), "")
 	if err != nil {
 		t.Fatalf("create error = %v", err)
 	}
-	if m.hasActiveRun() {
-		t.Fatal("hasActiveRun = true for idle session, want false")
+	if m.hasRunnableWork() {
+		t.Fatal("hasRunnableWork = true for idle session, want false")
 	}
 
 	if _, _, _, err := m.beginRun("client-a"); err != nil {
 		t.Fatalf("beginRun error = %v", err)
 	}
-	if !m.hasActiveRun() {
-		t.Fatal("hasActiveRun = false for running session, want true")
+	if !m.hasRunnableWork() {
+		t.Fatal("hasRunnableWork = false for running session, want true")
 	}
 
+	// waiting 需要客户端回复才能推进，不阻止 daemon 退出；running/compacting 才会。
 	m.setStatus(snap.Session.ID, sessionWaiting)
-	if !m.hasActiveRun() {
-		t.Fatal("hasActiveRun = false for waiting session, want true")
+	if m.hasRunnableWork() {
+		t.Fatal("hasRunnableWork = true for waiting session, want false")
+	}
+	m.setStatus(snap.Session.ID, sessionCompacting)
+	if !m.hasRunnableWork() {
+		t.Fatal("hasRunnableWork = false for compacting session, want true")
 	}
 
 	m.setStatus(snap.Session.ID, sessionIdle)
-	if m.hasActiveRun() {
-		t.Fatal("hasActiveRun = true after idle, want false")
+	if m.hasRunnableWork() {
+		t.Fatal("hasRunnableWork = true after idle, want false")
 	}
 }
 

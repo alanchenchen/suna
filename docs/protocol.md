@@ -345,7 +345,7 @@ Feature `agent.steer.text` 支持 current run owner 在运行期间调用 `agent
 - `removed`：owner 已成功撤回；客户端可将内容恢复为草稿。
 - `rejected`：run 失败或取消前未能应用；owner 应将内容恢复为草稿。
 
-Method response 与 notification 共用连接，可能因并发先后到达。客户端必须按 `id` / `client_msg_id` 幂等合并，不能假设 response 一定先于 notification。`session.attach.current_run.pending_steering` 返回当前仍在内存队列中的消息，供重连或第三方客户端恢复；队列不承诺跨 daemon 进程崩溃持久化。
+Method response 与 notification 共用连接，可能因并发先后到达。客户端必须按 `id` / `client_msg_id` 幂等合并，不能假设 response 一定先于 notification。`session.attach.current_run.pending_steering` 返回当前仍在内存队列中的消息，`pending_asks` / `pending_guards` 返回当前尚未回复的交互，供重连或第三方客户端恢复；两者都不承诺跨 daemon 进程崩溃持久化。
 
 ### `agent.usage`
 
@@ -497,7 +497,7 @@ agent.run state=failed
   - 已压缩工具只含 `observed_tools[{name,intent?,status?}]` 和保留的助手正文，不含观察全文、旧参数／结果或可永久复用的调用 ID。按消息内顺序展示简洁工具条目，不制造工具开始／结束事件、计时或子任务运行。
 - `compacted`：是否存在较早历史的连续性摘要；不等同于“曾整理过工具”。不返回摘要全文供 UI 展开。
 - `compact`：可选 `CompactState`，只恢复当前 `preparing/ready` 轻量状态，不重放旧成果。
-- `current_run`：Join running session 时的轻量当前 run 视图，含稳定 `run_id`、`state` 和实时 `can_control`；`state=cancelling` 时 `can_control=false`。`elapsed_ms` 是 attach 时刻已运行的时长，客户端据此恢复本地计时起点。客户端应避免让同一 `run_id` 的迟到快照重新激活已终态运行。`assistant_buffer`/`reasoning_buffer` 是 attach 时刻的流式缓冲快照；`waiting_type`（`ask`/`guard`）表示 run 正在等待的交互类型。
+- `current_run`：Join running session 时的轻量当前 run 视图，含稳定 `run_id`、`state` 和实时 `can_control`；`state=cancelling` 时 `can_control=false`。`elapsed_ms` 是 attach 时刻已运行的时长，客户端据此恢复本地计时起点。客户端应避免让同一 `run_id` 的迟到快照重新激活已终态运行。`assistant_buffer`/`reasoning_buffer` 是 attach 时刻的流式缓冲快照；`waiting_type`（`ask`/`guard`）表示 run 正在等待的交互类型；`pending_asks` / `pending_guards` 是该 run 尚未回复的交互内容，字段结构与 `agent.ask_user` / `agent.guard_confirm` 相同，`can_reply` 按当前连接计算。客户端按 `id` 幂等恢复卡片，重复通知不得重复创建交互。
 
 `session.attach.require_active=true` 只用于 Join Active 的陈旧 UI 防护；Resume 应传 false 或省略。
 
@@ -538,6 +538,7 @@ Handoff 在 daemon 中只表现为 multi-attach、run owner 和权限字段，�
 - 当前 run owner 收到 `can_control=true`。
 - ask/guard owner 在线时只有 owner `can_reply=true`。
 - owner 断开后，daemon 可把 pending ask/guard 重新发给仍 attached 的 client，并让实际回复者成为新的 run owner。
+- 重新 attach 正在等待 ask/guard 的 session 时，snapshot 的 `current_run.pending_asks` / `pending_guards` 携带未回复交互与按当前连接计算的 `can_reply`，客户端据此恢复回复卡片。
 
 TUI 的“本会话 / 已加入 / 观察中”是 UI 根据 attach 方式、client_count、status 和权限字段派生的产品表达。
 

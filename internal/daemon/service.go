@@ -293,8 +293,7 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 			sink = multiSink(s.daemon.sessions.sinksForSession(s.daemon, sessionID))
 			emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: protocol.AgentRunCancelled, DurationMs: s.runDurationMs(sessionID, runID, started)})
 		})
-		// run 可能在最后一个连接离开时被取消；无论结束原因如何，都不能让
-		// AskUser / GuardConfirm 的协议交互继续保留 session runtime 的引用。
+		// run 结束（完成、取消或 daemon 退出）后，清理该 session 残留的 AskUser / GuardConfirm 交互。
 		s.cancelPendingInteractions(sessionID)
 		s.daemon.sessions.setStatus(sessionID, sessionIdle)
 		s.daemon.broadcastSessionState(ctx, sessionID)
@@ -390,9 +389,8 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 				askID := uuid.NewString()
 				params := protocol.AskUserParams{Question: evt.Question, Options: evt.Options, ID: askID, SessionID: sessionID, AllowCustom: evt.AllowCustom}
 				if evt.Reply != nil {
-					s.daemon.sessions.withAttachedClients(sessionID, func() {
-						s.pendingAsks.Store(askID, pendingInteraction{sessionID: sessionID, ownerID: connID, reply: evt.Reply, ask: &params})
-					})
+					// pending 必须无条件保存：切走会话或暂时无客户端时 run 仍会等待，attach 回来要能恢复交互。
+					s.pendingAsks.Store(askID, pendingInteraction{sessionID: sessionID, ownerID: connID, reply: evt.Reply, ask: &params})
 				}
 				s.emitAskUser(ctx, sessionID, connID, params)
 			case agent.EventGuardConfirm:
@@ -403,9 +401,7 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 				guardID := uuid.NewString()
 				params := protocol.GuardConfirmParams{ID: guardID, ToolCallID: evt.GuardToolCallID, Tool: evt.GuardTool, Params: evt.GuardParams, ReadOnly: evt.GuardReadOnly, Reason: evt.GuardReason, ReviewCode: evt.GuardReviewCode, ReviewMessage: evt.GuardReviewMsg, SessionID: sessionID}
 				if evt.Reply != nil {
-					s.daemon.sessions.withAttachedClients(sessionID, func() {
-						s.pendingGuards.Store(guardID, pendingInteraction{sessionID: sessionID, ownerID: connID, reply: evt.Reply, guard: &params})
-					})
+					s.pendingGuards.Store(guardID, pendingInteraction{sessionID: sessionID, ownerID: connID, reply: evt.Reply, guard: &params})
 				}
 				s.emitGuardConfirm(ctx, sessionID, connID, params)
 			case agent.EventSteering:
@@ -574,7 +570,7 @@ func (s *service) onClientDetached(ctx context.Context, connID, sessionID string
 	})
 }
 
-// cancelPendingInteractions 删除已失去所有 attached client 的 session 的交互记录。
+// cancelPendingInteractions 删除该 session 的待回复交互记录；run 终态后交互不再可回复。
 // Agent run 会由取消 context 唤醒，因此这里不能关闭 reply，避免把零值误当成用户回复。
 func (s *service) cancelPendingInteractions(sessionID string) {
 	if sessionID == "" {
@@ -645,16 +641,53 @@ func (s *service) claimInteractionReply(connID, id string, store *sync.Map, notF
 }
 
 func (s *service) ensureInteractionReplyAllowed(connID string, pending pendingInteraction) error {
-	if connID == pending.ownerID {
+	if s.canReplyInteraction(connID, pending) {
 		return nil
 	}
 	if !s.daemon.sessions.isClientAttached(connID, pending.sessionID) {
 		return protocol.SessionRequired("reply client is not attached to the waiting session")
 	}
-	if s.daemon.sessions.isClientAttached(pending.ownerID, pending.sessionID) {
-		return protocol.SessionBusy("interaction reply is owned by another client")
+	return protocol.SessionBusy("interaction reply is owned by another client")
+}
+
+// canReplyInteraction 统一 attach 快照、通知和回复入口的可回复权限：owner 可回复；
+// owner 不在线时，已 attached 的客户端可接管。计算不依赖调用时机，避免多处漂移。
+func (s *service) canReplyInteraction(connID string, pending pendingInteraction) bool {
+	if connID == pending.ownerID {
+		return true
 	}
-	return nil
+	if !s.daemon.sessions.isClientAttached(connID, pending.sessionID) {
+		return false
+	}
+	return !s.daemon.sessions.isClientAttached(pending.ownerID, pending.sessionID)
+}
+
+// pendingSnapshot 返回当前 session 尚未回复的交互，并按 connID 计算 can_reply，
+// 供 session.attach 快照恢复卡片；客户端按 id 幂等合并。
+func (s *service) pendingSnapshot(connID, sessionID string) ([]protocol.AskUserParams, []protocol.GuardConfirmParams) {
+	asks := []protocol.AskUserParams{}
+	s.pendingAsks.Range(func(_, value any) bool {
+		pending := value.(pendingInteraction)
+		if pending.sessionID != sessionID || pending.ask == nil {
+			return true
+		}
+		p := *pending.ask
+		p.CanReply = s.canReplyInteraction(connID, pending)
+		asks = append(asks, p)
+		return true
+	})
+	guards := []protocol.GuardConfirmParams{}
+	s.pendingGuards.Range(func(_, value any) bool {
+		pending := value.(pendingInteraction)
+		if pending.sessionID != sessionID || pending.guard == nil {
+			return true
+		}
+		p := *pending.guard
+		p.CanReply = s.canReplyInteraction(connID, pending)
+		guards = append(guards, p)
+		return true
+	})
+	return asks, guards
 }
 
 func (s *service) handleMemoryList(ctx context.Context, sink protocol.EventSink) (any, error) {

@@ -51,10 +51,6 @@ type detachResult struct {
 	orphaned bool
 	// idle 表示离开时 run 已结束，可安排内存 runtime 卸载。
 	idle bool
-	// waiting 表示离开时 run 正等待 ask/guard 交互；无人能回复，必须取消。
-	waiting bool
-	// agent 只在 waiting 时赋值，用于取消无法继续的等待 run。
-	agent *agent.Agent
 }
 
 type sessionManager struct {
@@ -333,14 +329,14 @@ func (m *sessionManager) currentSessionID(connID string) string {
 	return m.attached[connID]
 }
 
-// hasActiveRun 返回是否有任何 session 的 run 仍在执行（running/waiting/compacting）。
-// 用于 Lifecycle：所有 transport 断开后，run 未跑完时 daemon 必须常驻，
-// 否则 detach 不取消 run 的语义会被 daemon 退出时的 cancelAllRuns 破坏。
-func (m *sessionManager) hasActiveRun() bool {
+// hasRunnableWork 返回是否有 session 存在不需要用户参与、可自行收敛的后台工作（running/compacting）。
+// 用于 Lifecycle：所有 transport 断开后，这类 run 未跑完时 daemon 必须常驻。
+// waiting 需要客户端回复才能推进，不阻塞 daemon 退出；退出路径的 cancelAllRuns 会取消它。
+func (m *sessionManager) hasRunnableWork() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, rt := range m.runtime {
-		if rt != nil && rt.status != sessionIdle {
+		if rt != nil && (rt.status == sessionRunning || rt.status == sessionCompacting) {
 			return true
 		}
 	}
@@ -361,29 +357,17 @@ func (m *sessionManager) detachConnNoLock(connID string) detachResult {
 	if len(rt.clients) != 0 {
 		return detachResult{sessionID: id}
 	}
-	result := detachResult{sessionID: id, orphaned: true, idle: rt.status == sessionIdle}
-	if rt.status == sessionWaiting {
-		// 等待 ask/guard 交互时最后一个客户端离开，无人能回复，run 无法继续。
-		result.waiting = true
-		result.agent = rt.agent
-	}
-	return result
+	return detachResult{sessionID: id, orphaned: true, idle: rt.status == sessionIdle}
 }
 
 // finishDetach 在锁外收敛连接离开后的 runtime。仍有连接时交接交互；最后一个
-// 连接离开时，正在执行的 run 继续跑（detach 只是退出观察），只有等待 ask/guard
-// 交互的 run 因无人能回复而取消；run 结束后由 Agent 自行将状态切回 idle。
+// 连接离开时，运行中的 run（含等待 ask/guard 的 run）继续保留，detach 只是退出观察，
+// 重新 attach 可从快照恢复等待交互；确实无人可回复时由 daemon 退出路径统一取消。
 func (m *sessionManager) finishDetach(connID string, result detachResult) {
 	if result.sessionID == "" {
 		return
 	}
-	if result.orphaned {
-		// 最后一个客户端离开：run 继续执行，不取消（A1）。
-		// 等待 ask/guard 交互时无人能回复，取消 run（A2'）。
-		if result.waiting && result.agent != nil {
-			result.agent.CancelCurrentRun()
-		}
-	} else if m.onClientDetached != nil {
+	if !result.orphaned && m.onClientDetached != nil {
 		m.onClientDetached(connID, result.sessionID)
 	}
 	if result.idle {
@@ -569,19 +553,6 @@ func (m *sessionManager) isClientAttached(connID, sessionID string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.attached[connID] == sessionID
-}
-
-// withAttachedClients 在持有读锁期间提交等待交互，保证最后一个连接 detach
-// 不会在清理 pending 后又留下迟到的 AskUser / GuardConfirm 记录。
-func (m *sessionManager) withAttachedClients(sessionID string, fn func()) bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	rt := m.runtime[sessionID]
-	if rt == nil || len(rt.clients) == 0 {
-		return false
-	}
-	fn()
-	return true
 }
 
 func (m *sessionManager) ensureRunOwner(connID string) (*sessionRuntime, string, error) {

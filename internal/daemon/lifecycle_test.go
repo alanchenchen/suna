@@ -116,3 +116,30 @@ func TestLifecycleKeepsDaemonWhileRunActive(t *testing.T) {
 		t.Fatal("daemon did not stop after run finished")
 	}
 }
+
+func TestLifecycleDoesNotKeepDaemonForWaitingRun(t *testing.T) {
+	ctx := context.Background()
+	manager := newTestSessionManager(t)
+	snap, err := manager.create(ctx, "client-a", t.TempDir(), "")
+	if err != nil {
+		t.Fatalf("create error = %v", err)
+	}
+	if _, _, _, err := manager.beginRun("client-a"); err != nil {
+		t.Fatalf("beginRun error = %v", err)
+	}
+	manager.setStatus(snap.Session.ID, sessionWaiting)
+
+	stopCtx, stopCancel := context.WithCancel(context.Background())
+	watchCtx, watchCancel := context.WithCancel(context.Background())
+	defer watchCancel()
+
+	d := &Daemon{sessions: manager, sinks: make(map[string]protocol.EventSink), cancelFn: stopCancel, transports: []protocol.Transport{lifecycleTestTransport{info: protocol.TransportInfo{Retention: protocol.RetentionIdleExit, IdleTimeout: 20 * time.Millisecond}}}}
+	go NewLifecycle(d).Watch(watchCtx)
+
+	// waiting 需要用户回复才能推进，不阻塞 daemon 退出；退出路径会统一取消该 run。
+	select {
+	case <-stopCtx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("daemon did not stop while only waiting run remained")
+	}
+}

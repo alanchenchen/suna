@@ -284,6 +284,10 @@ type CurrentRunView struct {
 	// ElapsedMs 是 attach 时刻当前 run 已运行的时长，供客户端恢复本地计时起点。
 	ElapsedMs       int64             `json:"elapsed_ms,omitempty"`
 	PendingSteering []SteeringMessage `json:"pending_steering,omitempty"`
+	// PendingAsks / PendingGuards 是 attach 时仍未回复的交互，按当前连接计算 can_reply。
+	// 客户端按 id 幂等恢复卡片，不能把它当成新的交互重复创建。
+	PendingAsks   []AskUserParams      `json:"pending_asks,omitempty"`
+	PendingGuards []GuardConfirmParams `json:"pending_guards,omitempty"`
 }
 
 type SessionSnapshot struct {

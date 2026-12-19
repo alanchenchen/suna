@@ -236,7 +236,7 @@ disabled / starting / active / error
 
 Attach 的 `messages` 来自已保存的有效历史：包含对话正文、未压缩工具声明／结果，以及已压缩工具的 `observed_tools` 标签。不要再依赖旧 `tool_summary`；标签只用于恢复简洁条目，不含观察全文或已删除的参数／结果，不应伪造执行事件、计时或激活子任务面板。`compacted=true` 表示有较早对话摘要，`compact` 可选字段仅恢复在途 `preparing/ready` 状态。完整字段见 [Protocol 的快照说明](protocol.md#sessionattach)。
 
-Attach response 中的 `current_run`、`run_id`、`assistant_buffer` 与 `reasoning_buffer` 用于恢复正在进行的展示；`pending_steering` 是 daemon 已接受但尚未应用的运行中消息，客户端按 `sequence` 显示并按 `can_control` 决定是否允许撤回。同一 `run_id` 已收到终态后，客户端不得被迟到快照重新切回运行态。
+Attach response 中的 `current_run`、`run_id`、`assistant_buffer` 与 `reasoning_buffer` 用于恢复正在进行的展示；`pending_steering` 是 daemon 已接受但尚未应用的运行中消息，客户端按 `sequence` 显示并按 `can_control` 决定是否允许撤回；`waiting_type` 为 `ask`/`guard` 时，`pending_asks` / `pending_guards` 给出尚未回复的交互（结构与 `agent.ask_user` / `agent.guard_confirm` 相同，`can_reply` 按当前连接计算），客户端按 `id` 幂等恢复回复卡片。同一 `run_id` 已收到终态后，客户端不得被迟到快照重新切回运行态。
 
 未 attach 的客户端只通过 `session.updated` 观察轻量 Catalog 状态。只有 attach 到目标 session 后，才会收到该 session 的 `agent.run`、`agent.delta`、tool、AskUser、Guard、`session.user_message` 等详细事件。
 
@@ -307,7 +307,7 @@ queued / applied / removed / rejected
 - `removed`、`rejected`：owner 可将消息内容恢复为输入草稿；
 - `applied`：消息已进入 Working Memory，不能撤回；
 - response 与 notification 可能先后乱序，客户端必须按 `id` 和 `client_msg_id` 幂等处理；
-- `session.attach.current_run.pending_steering` 用于恢复当前 daemon 进程内的待处理队列。
+- `session.attach.current_run.pending_steering` 用于恢复当前 daemon 进程内的待处理队列；`pending_asks` / `pending_guards` 用于恢复尚未回复的 ask/guard 交互。
 
 ### 5.7 Detach
 
@@ -319,7 +319,7 @@ queued / applied / removed / rejected
 
 持久化 history 不会被删除。
 
-当最后一个 attached client 离开时，正在执行的 run 不会被打断：detach 只是退出观察，run 继续在 daemon 后台执行，runtime 保持常驻；重新 attach 可恢复展示并接管控制权。只有 run 正等待 ask/guard 交互（无人能回复）时，daemon 才会取消 run。run 结束后 runtime 变为 idle，无客户端时卸载内存状态；后续 attach 仍可从持久化数据恢复 session。
+当最后一个 attached client 离开时，正在执行的 run（包括等待 ask/guard 交互的 run）不会被打断：detach 只是退出观察，run 继续在 daemon 后台执行，runtime 保持常驻；重新 attach 可恢复展示、通过 snapshot 的 `pending_asks` / `pending_guards` 恢复待回复交互并接管控制权。`running` / `compacting` 这类无需用户参与的后台 run 会阻止 daemon 退出；等待 ask/guard 的 run 需要客户端回复才能推进，不会阻止 daemon 退出。run 结束后 runtime 变为 idle，无客户端时卸载内存状态；后续 attach 仍可从持久化数据恢复 session。
 
 ---
 

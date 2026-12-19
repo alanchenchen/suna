@@ -441,3 +441,26 @@ func TestRestoreCompactedToolsDoesNotGroupAcrossOriginalDiscussion(t *testing.T)
 		t.Fatalf("restored order changed: %#v", ui.chat.Messages)
 	}
 }
+
+func TestSessionSnapshotRestoresPendingAskForReply(t *testing.T) {
+	tui := &TUI{i18n: newTranslator(LocaleEN), width: 80, height: 24}
+	tui.initChatComponents()
+	tui.applySessionSnapshot(protocol.SessionSnapshot{
+		Session: protocol.SessionInfo{ID: "session-1", Status: protocol.SessionStatusWaiting},
+		CurrentRun: &protocol.CurrentRunView{
+			RunID:       "run-1",
+			Status:      protocol.SessionStatusWaiting,
+			WaitingType: protocol.RunWaitingAsk,
+			CanControl:  true,
+			PendingAsks: []protocol.AskUserParams{{ID: "ask-1", SessionID: "session-1", Question: "continue?", Options: []string{"yes", "no"}, CanReply: true}},
+		},
+	})
+	if tui.chat.ActiveAsk() == nil || tui.chat.ActiveAsk().ID != "ask-1" {
+		t.Fatalf("ActiveAsk() = %+v, want restored ask-1", tui.chat.ActiveAsk())
+	}
+	// 同 ID 实时通知去重，不重复挂起。
+	tui.handleAskUserNotification(protocol.AskUserParams{ID: "ask-1", SessionID: "session-1", Question: "continue?", Options: []string{"yes", "no"}, CanReply: true})
+	if len(tui.chat.InteractionQueue) != 0 {
+		t.Fatalf("InteractionQueue = %d after duplicate notification, want 0", len(tui.chat.InteractionQueue))
+	}
+}

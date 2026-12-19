@@ -132,9 +132,6 @@ func TestSessionManagerOrphansActiveRuntimeOnLastDetach(t *testing.T) {
 	if detached.idle {
 		t.Fatal("detach idle = true, want false for active runtime")
 	}
-	if detached.agent != nil {
-		t.Fatal("detach agent != nil, want nil for running run (not cancelled)")
-	}
 	if runtimeForSession(t, m, snap.Session.ID) == nil {
 		t.Fatal("running session runtime was unloaded on detach")
 	}
@@ -143,7 +140,7 @@ func TestSessionManagerOrphansActiveRuntimeOnLastDetach(t *testing.T) {
 	waitForRuntimeUnloaded(t, m, snap.Session.ID)
 }
 
-func TestSessionManagerCancelsWaitingRunOnLastDetach(t *testing.T) {
+func TestSessionManagerKeepsWaitingRunOnLastDetach(t *testing.T) {
 	ctx := context.Background()
 	m := newTestSessionManager(t)
 	m.runtimeUnloadDelay = 10 * time.Millisecond
@@ -160,17 +157,20 @@ func TestSessionManagerCancelsWaitingRunOnLastDetach(t *testing.T) {
 	}
 	m.setStatus(snap.Session.ID, sessionWaiting)
 
-	// 等待 ask/guard 交互时最后一个客户端离开，无人能回复，run 无法继续：
-	// 必须取消，否则 run 永远卡在 waiting、daemon 因 hasActiveRun 永不退出。
+	// 等待 ask/guard 时 detach 只退出观察，不取消 run；pending 交互保留，
+	// 重新 attach 可从快照恢复。无人能回复时由 daemon 退出路径统一取消。
 	detached := m.detach("client-a")
 	if !detached.orphaned {
 		t.Fatal("detach orphaned = false, want true")
 	}
-	if !detached.waiting {
-		t.Fatal("detach waiting = false, want true for waiting run")
+	if runtimeForSession(t, m, snap.Session.ID) == nil {
+		t.Fatal("waiting session runtime was unloaded on detach")
 	}
-	if detached.agent == nil {
-		t.Fatal("detach agent = nil, want agent to cancel waiting run")
+	m.mu.RLock()
+	status := m.runtime[snap.Session.ID].status
+	m.mu.RUnlock()
+	if status != sessionWaiting {
+		t.Fatalf("status after detach = %v, want waiting", status)
 	}
 }
 
