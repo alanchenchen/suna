@@ -25,6 +25,7 @@ type Worker struct {
 	resolver   BindingResolver
 	resolverMu sync.RWMutex
 	prompts    *prompt.Loader
+	usage      *UsageStore
 	ctx        context.Context
 	closed     chan struct{}
 }
@@ -39,6 +40,9 @@ func NewWorker(queue *ExtractQueue, memories *MemoryStore, db *sql.DB, resolver 
 }
 
 func (w *Worker) SetPrompts(p *prompt.Loader) { w.prompts = p }
+
+// SetUsageStore 注入用量落库；记忆整理属于旁路模型调用，只落 usage_log，不发会话状态栏事件。
+func (w *Worker) SetUsageStore(store *UsageStore) { w.usage = store }
 
 func (w *Worker) SetResolver(resolver BindingResolver) {
 	w.resolverMu.Lock()
@@ -238,7 +242,20 @@ func (w *Worker) compact(ctx context.Context, binding *model.ModelBinding, curre
 	if err != nil {
 		return nil, err
 	}
-	full, err := model.ReadStreamTextWithIdle(ctx, ch, model.LLMMemoryCompactTimeout, "memory compact LLM stream timeout")
+	full, usage, timing, err := model.ReadStreamTextWithIdle(ctx, ch, model.LLMMemoryCompactTimeout, "memory compact LLM stream timeout")
+	if w.usage != nil && usage != nil {
+		// chunk 上的 Timing 与日志 goroutine 共享，落库前复制，避免并发写产生竞态。
+		var recorded model.RequestTiming
+		if timing != nil {
+			recorded = *timing
+		}
+		recorded.Purpose = "memory_compact"
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		if saveErr := w.usage.SaveUsage(saveCtx, "", binding.ModelID(), usage, recorded); saveErr != nil {
+			logging.Error("memory", "save_usage_failed", saveErr, logging.Event{"model": binding.ModelID()})
+		}
+		cancel()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("provider stream: %w", err)
 	}

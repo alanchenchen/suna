@@ -127,6 +127,10 @@ func isTerminalAgentRunState(state protocol.AgentRunState) bool {
 }
 
 func (t *TUI) startRunElapsed(runID string, now time.Time) {
+	if runID != "" && runID != t.activeRunID {
+		// 新 run 或 attach 到另一 run 时，上一轮累计 token 不可带入本轮；同 run 不清。
+		t.resetTurnUsageFor(runID)
+	}
 	if runID != "" && t.activeRunID != "" && runID != t.activeRunID {
 		t.runStartedAt = now
 		t.runHadToolCall = false
@@ -139,17 +143,17 @@ func (t *TUI) startRunElapsed(runID string, now time.Time) {
 	}
 }
 
-func (t *TUI) appendRunElapsed(runID string, runtimeMs int64) {
+func (t *TUI) appendRunElapsed(runID string, runtimeMs *int64) {
 	if t.runStartedAt.IsZero() {
 		return
 	}
 	if runID != "" && t.activeRunID != "" && runID != t.activeRunID {
 		return
 	}
-	// Runtime 终态带的 duration_ms 是权威值；缺失时才退回本地计时。
+	// Runtime 终态带的 duration_ms 是权威值；nil 时才退回本地计时，0 是有效值。
 	duration := time.Since(t.runStartedAt)
-	if runtimeMs > 0 {
-		duration = time.Duration(runtimeMs) * time.Millisecond
+	if runtimeMs != nil {
+		duration = time.Duration(*runtimeMs) * time.Millisecond
 	}
 	if t.runHadToolCall {
 		t.appendNonToolMessage(chatMsg{Role: "run_duration", Content: toolview.FormatCompactDuration(duration), EndedAt: time.Now()})

@@ -350,24 +350,40 @@ func (t *TUI) handleUsageNotification(p protocol.UsageParams) {
 	if p.SessionID != "" && t.currentSession.ID != "" && p.SessionID != t.currentSession.ID {
 		return
 	}
-	t.hasUsage = true
-	t.lastInputTok = p.InputTokens
-	t.lastOutputTok = p.OutputTokens
-	t.lastCachedTok = p.CacheReadTokens
-	t.lastFirstToken = time.Duration(p.FirstTokenMs) * time.Millisecond
-	if p.DurationMs > 0 {
-		t.lastDuration = time.Duration(p.DurationMs) * time.Millisecond
-	} else {
-		t.lastDuration = 0
+	// usage 必须归属明确 run；无 run_id 或旧 run 的迟到事件不能污染本轮统计。
+	if p.RunID == "" || p.RunID == t.completedRunID {
+		return
 	}
-	t.sessionInputTok += p.InputTokens
-	t.sessionOutputTok += p.OutputTokens
-	t.sessionCachedTok += p.CacheReadTokens
+	if t.activeRunID != "" && p.RunID != t.activeRunID {
+		return
+	}
+	// usage 先于 running 到达时也要把本轮归属锚定到该 run，避免随后 running 清掉刚累计的用量。
+	t.resetTurnUsageFor(p.RunID)
+	t.hasUsage = true
+	t.turnInputTok += p.InputTokens
+	t.turnOutputTok += p.OutputTokens
+	t.turnCachedTok += p.CacheReadTokens
+	t.turnDecode, t.turnSpeedOutput = accumulateDecode(t.turnDecode, t.turnSpeedOutput, p)
 	contextTokens := p.EstimatedContextTokens
 	if contextTokens <= 0 {
 		contextTokens = p.ContextTokens
 	}
 	t.applyContextStats(contextTokens, p.ContextWindow)
+}
+
+// accumulateDecode 只累加可测量的 decode 段与对应 output token：
+// 要求首末 token 都存在，末 token 晚于首 token，且输出 token 至少 2（N 个 token 只有 N-1 个生成区间）。
+// 不满足的请求仍计入 token 展示，但不污染速度分子分母。
+func accumulateDecode(decode time.Duration, output int64, p protocol.UsageParams) (time.Duration, int64) {
+	if p.FirstTokenMs == nil || p.LastTokenMs == nil || p.OutputTokens < 2 {
+		return decode, output
+	}
+	first := time.Duration(*p.FirstTokenMs) * time.Millisecond
+	last := time.Duration(*p.LastTokenMs) * time.Millisecond
+	if last <= first {
+		return decode, output
+	}
+	return decode + last - first, output + int64(p.OutputTokens) - 1
 }
 
 func (t *TUI) activeSessionRun() bool {
@@ -449,6 +465,10 @@ func (t *TUI) handleToolStartNotification(p protocol.ToolStartParams) bool {
 	if p.SessionID != "" && t.currentSession.ID != "" && p.SessionID != t.currentSession.ID {
 		return false
 	}
+	// 旧 run 的迟到工具事件不能污染新一轮的 transcript 和耗时。
+	if p.RunID != "" && t.activeRunID != "" && p.RunID != t.activeRunID {
+		return false
+	}
 	t.runHadToolCall = true
 	t.finishStreamingMessages()
 	t.chat.Compacting = false
@@ -482,6 +502,9 @@ func (t *TUI) handleToolGuardNotification(p protocol.ToolGuardParams) bool {
 func (t *TUI) handleToolEndNotification(p protocol.ToolEndParams) bool {
 	// 与 tool.start 对称：其它会话的工具结束事件同样丢弃。
 	if p.SessionID != "" && t.currentSession.ID != "" && p.SessionID != t.currentSession.ID {
+		return false
+	}
+	if p.RunID != "" && t.activeRunID != "" && p.RunID != t.activeRunID {
 		return false
 	}
 	id := p.ID
@@ -622,6 +645,9 @@ func (t *TUI) applySessionSnapshot(p protocol.SessionSnapshot) bool {
 		t.runStartedAt = time.Time{}
 		t.activeRunID = ""
 		t.runHadToolCall = false
+		// 新会话用量从零开始；上一会话的累计 token 与速度不能带入本页状态栏。
+		t.resetTurnUsage()
+		t.hasUsage = false
 		t.compactState = protocol.CompactState{}
 		t.compactTerminalID = ""
 		t.manualCompactPending = false

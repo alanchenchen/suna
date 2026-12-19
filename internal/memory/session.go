@@ -179,10 +179,19 @@ func (s *UsageStore) SaveUsage(ctx context.Context, sessionID, model string, usa
 	if usage == nil {
 		return nil
 	}
+	firstTokenMs := int64(0)
+	if timing.HasFirstToken {
+		firstTokenMs = timing.FirstToken.Milliseconds()
+	}
+	lastTokenMs := int64(0)
+	if timing.HasLastToken {
+		lastTokenMs = timing.LastToken.Milliseconds()
+	}
+	// SQLite 没有可空 int 的干净语义；duration_ms / first_token_ms / last_token_ms 保持 0 表示未测量。
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO usage_log (session_id, model, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, duration_ms, first_token_ms, purpose, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sessionID, model, usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheCreationTokens, timing.Duration.Milliseconds(), timing.FirstToken.Milliseconds(), timing.Purpose, dbTime(time.Now()),
+		INSERT INTO usage_log (session_id, model, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, duration_ms, first_token_ms, last_token_ms, purpose, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sessionID, model, usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheCreationTokens, timing.Duration.Milliseconds(), firstTokenMs, lastTokenMs, timing.Purpose, dbTime(time.Now()),
 	)
 	return err
 }

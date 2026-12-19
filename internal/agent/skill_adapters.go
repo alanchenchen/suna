@@ -52,7 +52,16 @@ func (agentSkillReviewer) ReviewSkill(ctx context.Context, req skill.LLMReviewRe
 		emitSkillReviewEvent(ctx, req.Name, "error", "", err.Error())
 		return "", err
 	}
-	out, err := model.ReadStreamTextWithIdle(ctx, ch, model.LLMSkillReviewTimeout, "skill review LLM stream timeout")
+	out, usage, timing, err := model.ReadStreamTextWithIdle(ctx, ch, model.LLMSkillReviewTimeout, "skill review LLM stream timeout")
+	if usage != nil {
+		// chunk 上的 Timing 与日志 goroutine 共享，落库前复制，避免并发写产生竞态。
+		var recorded model.RequestTiming
+		if timing != nil {
+			recorded = *timing
+		}
+		recorded.Purpose = request.Purpose
+		ag.RecordUsage(context.WithoutCancel(ctx), binding.ModelID(), usage, recorded)
+	}
 	if err != nil {
 		emitSkillReviewEvent(ctx, req.Name, "error", "", err.Error())
 		return "", err

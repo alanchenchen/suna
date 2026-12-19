@@ -20,7 +20,7 @@ func BenchmarkReadStreamTextWithIdleLongStream(b *testing.B) {
 		}
 		ch <- Chunk{Done: true}
 		close(ch)
-		got, err := ReadStreamTextWithIdle(context.Background(), ch, time.Second, "")
+		got, _, _, err := ReadStreamTextWithIdle(context.Background(), ch, time.Second, "")
 		if err != nil {
 			b.Fatal(err)
 		}

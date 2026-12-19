@@ -166,6 +166,7 @@ func NewAgent(cfg *config.Config) (*Agent, error) {
 	}
 	agent.compressor.SetPrompts(prompts)
 	agent.extractWorker.SetPrompts(prompts)
+	agent.extractWorker.SetUsageStore(usage)
 	agent.materializeLegacyPendingMemoryQueueModelRef(cfg, router)
 	initialized = true
 	return agent, nil
@@ -593,6 +594,17 @@ func (s eventSink) Reasoning(content string) {
 	s.events <- Event{Type: EventReasoning, Content: content}
 }
 func (s eventSink) Usage(usage runner.UsageEvent) {
+	// 没有任何计时事实时保持 Timing 为 nil，协议侧据此缺省计时字段。
+	var timing *model.RequestTiming
+	if usage.HasDuration || usage.HasFirstToken || usage.HasLastToken {
+		timing = &model.RequestTiming{
+			Duration:      usage.Duration,
+			FirstToken:    usage.FirstToken,
+			LastToken:     usage.LastToken,
+			HasFirstToken: usage.HasFirstToken,
+			HasLastToken:  usage.HasLastToken,
+		}
+	}
 	s.events <- Event{
 		Type:                   EventUsage,
 		InputTokens:            usage.InputTokens,
@@ -602,13 +614,12 @@ func (s eventSink) Usage(usage runner.UsageEvent) {
 		ContextTokens:          usage.ContextTokens,
 		EstimatedContextTokens: usage.EstimatedContextTokens,
 		ContextWindow:          usage.ContextWindow,
-		DurationMs:             usage.Duration.Milliseconds(),
-		FirstTokenMs:           usage.FirstToken.Milliseconds(),
+		Timing:                 timing,
 	}
 }
 func (s eventSink) ToolCall(call runner.ToolCallEvent) {
 	s.events <- Event{Type: EventToolCall, ToolCallID: call.ID, ToolName: call.Name, ToolParams: call.Params, ToolIntent: call.Intent}
 }
 func (s eventSink) ToolResult(result runner.ToolResultEvent) {
-	s.events <- Event{Type: EventToolResult, ToolCallID: result.ID, ToolName: result.Name, ToolResult: result.Result, ToolError: result.Error, ToolMetadata: result.Metadata, ToolDuration: result.Duration}
+	s.events <- Event{Type: EventToolResult, ToolCallID: result.ID, ToolName: result.Name, ToolResult: result.Result, ToolError: result.Error, ToolMetadata: result.Metadata, ToolDuration: result.Duration, ToolDurationSet: result.HasDuration}
 }

@@ -178,6 +178,7 @@ func (s *Store) migrate() error {
 			cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
 			duration_ms INTEGER NOT NULL DEFAULT 0,
 			first_token_ms INTEGER NOT NULL DEFAULT 0,
+			last_token_ms INTEGER NOT NULL DEFAULT 0,
 			purpose TEXT NOT NULL DEFAULT '',
 			created_at DATETIME NOT NULL DEFAULT (` + dbTimeDefault + `)
 		)`,
@@ -240,6 +241,7 @@ func (s *Store) migrate() error {
 		{"cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0"},
 		{"duration_ms", "INTEGER NOT NULL DEFAULT 0"},
 		{"first_token_ms", "INTEGER NOT NULL DEFAULT 0"},
+		{"last_token_ms", "INTEGER NOT NULL DEFAULT 0"},
 		{"purpose", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		exists, err := s.columnExists("usage_log", column.name)

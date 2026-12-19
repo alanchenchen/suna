@@ -98,7 +98,6 @@ func (s *service) handleCompact(ctx context.Context, req protocol.Request, _ pro
 	var id string
 	var run func() error
 	var reserveErr error
-	started := time.Now()
 	rt, sessionID, runID, err := s.daemon.sessions.beginRunWithNotification(req.ConnID, func(current *sessionRuntime, session, runID string) {
 		id, run, reserveErr = current.agent.ReserveCompact(ctx)
 		if reserveErr != nil {
@@ -151,9 +150,11 @@ func (s *service) handleCompact(ctx context.Context, req protocol.Request, _ pro
 				state.State = "cancelled"
 				state.Wait = ""
 			}
+			// setStatusIfCurrentRun(idle) 会清掉 runID；结束时间必须在切 idle 前计算。
+			durationMs := s.runDurationMs(sessionID, runID, time.Now())
 			s.bindMemoryNotifications(sessionID, rt)
 			s.daemon.sessions.setStatusIfCurrentRun(sessionID, runID, sessionIdle)
-			s.emitAgentRun(context.Background(), sessionID, req.ConnID, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: final, Phase: protocol.AgentRunPhaseCompact, DurationMs: time.Since(started).Milliseconds()})
+			s.emitAgentRun(context.Background(), sessionID, req.ConnID, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: final, Phase: protocol.AgentRunPhaseCompact, DurationMs: durationMs})
 		})
 		emit(context.Background(), multiSink(s.daemon.sessions.sinksForSession(s.daemon, sessionID)), protocol.NotifyCompactState, compactStatePayload(sessionID, state))
 		s.daemon.broadcastSessionState(context.Background(), sessionID)

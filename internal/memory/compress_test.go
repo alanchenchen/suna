@@ -403,7 +403,7 @@ func TestReadCompactStreamRejectsMissingDoneAndRetainsUsage(t *testing.T) {
 				chunks <- chunk
 			}
 			close(chunks)
-			text, usage, _, err := readCompactStream(context.Background(), chunks, 1024, time.Now())
+			text, usage, _, err := readCompactStream(context.Background(), chunks, 1024)
 			if (err != nil) != tt.wantError || usage == nil || usage.OutputTokens != 123 {
 				t.Fatalf("text=%q usage=%+v err=%v", text, usage, err)
 			}

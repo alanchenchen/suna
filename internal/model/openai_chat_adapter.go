@@ -73,6 +73,8 @@ func (p *OpenAIChatAdapter) Complete(ctx context.Context, req CompletionRequest)
 	ch := make(chan Chunk, adapterChunkBuffer)
 	go func() {
 		defer close(ch)
+		clock := NewRequestClock()
+		clock.Start()
 		stream := p.client.Chat.Completions.NewStreaming(ctx, params, opts...)
 		defer stream.Close()
 
@@ -83,7 +85,7 @@ func (p *OpenAIChatAdapter) Complete(ctx context.Context, req CompletionRequest)
 			chunk := stream.Current()
 			if chunk.JSON.Usage.Valid() {
 				u := chunk.Usage
-				usage = &Usage{InputTokens: int(u.PromptTokens), OutputTokens: int(u.CompletionTokens), TotalTokens: int(u.TotalTokens), CacheReadTokens: int(u.PromptTokensDetails.CachedTokens)}
+				usage = &Usage{InputTokens: int(u.PromptTokens), OutputTokens: int(u.CompletionTokens), TotalTokens: int(u.TotalTokens), CacheReadTokens: int(u.PromptTokensDetails.CachedTokens), ReasoningTokens: int(u.CompletionTokensDetails.ReasoningTokens)}
 			}
 			if len(chunk.Choices) == 0 {
 				continue
@@ -93,26 +95,33 @@ func (p *OpenAIChatAdapter) Complete(ctx context.Context, req CompletionRequest)
 				finish = &FinishInfo{Reason: choice.FinishReason, NativeReason: choice.FinishReason}
 			}
 			if choice.Delta.Content != "" {
+				clock.ObserveContent()
 				ch <- Chunk{Content: choice.Delta.Content, Done: false}
 			}
 			if reasoning := chatReasoningContent(choice.Delta); reasoning != "" {
+				clock.ObserveReasoning()
 				ch <- Chunk{ReasoningContent: reasoning, Done: false}
+			}
+			if len(choice.Delta.ToolCalls) > 0 {
+				// 工具调用 delta 是真实模型输出；可在合并前计时，避免把聚合 chunk 的发出时间当成首 token。
+				clock.ObserveContent()
 			}
 			mergeChatToolDeltas(choice.Delta.ToolCalls, &toolCallsAcc)
 		}
 		if err := stream.Err(); err != nil {
-			ch <- Chunk{Done: true, Error: modelErrorFromProvider(err, "openai-compatible", p.model)}
+			ch <- Chunk{Done: true, Error: modelErrorFromProvider(err, "openai-compatible", p.model), Timing: clock.Timing(usage)}
 			return
 		}
+		timing := clock.Timing(usage)
 		toolCalls := accumulateChatToolCalls(toolCallsAcc)
 		if len(toolCalls) > 0 {
 			ch <- Chunk{ToolCalls: toolCalls, Done: false}
 		}
 		if usage != nil {
-			ch <- Chunk{Done: true, Usage: usage, Finish: finish}
+			ch <- Chunk{Done: true, Usage: usage, Finish: finish, Timing: timing}
 			return
 		}
-		ch <- Chunk{Done: true, Finish: finish}
+		ch <- Chunk{Done: true, Finish: finish, Timing: timing}
 	}()
 	return ch, nil
 }

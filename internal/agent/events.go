@@ -51,8 +51,9 @@ type Event struct {
 	ToolResult   string
 	ToolError    bool
 	ToolMetadata map[string]any
-	// ToolDuration 是 Guard 通过后到工具返回的执行段墙钟时间。
-	ToolDuration time.Duration
+	// ToolDuration 是 Guard 通过后到工具返回的执行段墙钟时间；ToolDurationSet 区分 0ms 与未执行。
+	ToolDuration    time.Duration
+	ToolDurationSet bool
 
 	SkillName         string
 	SkillLoadStatus   string
@@ -83,8 +84,8 @@ type Event struct {
 	ContextTokens          int
 	EstimatedContextTokens int
 	ContextWindow          int
-	DurationMs             int64
-	FirstTokenMs           int64
+	// Timing 是本次物理请求的计时事实；nil 表示未测量。
+	Timing *model.RequestTiming
 
 	ResumeAvailable bool
 	Attempt         int

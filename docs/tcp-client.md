@@ -267,10 +267,10 @@ Attach response 中的 `current_run`、`run_id`、`assistant_buffer` 与 `reason
 
 各通知的关键可选字段（未列出的字段一律忽略）：
 
-- `agent.run`：`error` 是 `ModelError`（`kind/message/status_code/code/type/provider/model`），`run_error` 是 `{kind, model_ref}`；两者语义不同，见 protocol.md 错误模型。`attempt/delay_ms/elapsed_ms/budget_ms` 仅 `retrying` 时出现；`duration_ms` 仅终态出现，是整个 run 的墙钟时间。
-- `agent.usage`：`context_tokens` 是最近一次请求的实际上下文，`estimated_context_tokens` 是估算值；两者都缺省时不要自行推算。`cache_read_tokens`/`cache_creation_tokens` 已包含在 `input_tokens` 内，汇总时不得重复相加。`duration_ms` 是本次物理请求耗时（不含重试等待），`first_token_ms` 是请求发出到首个可见 chunk 的耗时；速度由客户端用 tokens 计算。
+- `agent.run`：`error` 是 `ModelError`（`kind/message/status_code/code/type/provider/model`），`run_error` 是 `{kind, model_ref}`；两者语义不同，见 protocol.md 错误模型。`attempt/delay_ms/elapsed_ms/budget_ms` 仅 `retrying` 时出现；`duration_ms` 仅终态出现，是整个 run 从创建起的墙钟时间，缺省表示未测量。
+- `agent.usage`：`context_tokens` 是 provider 实测的 input+output 总量，`estimated_context_tokens` 是与 Suna 内部压缩判断同源的输入估算；主上下文百分比用 `estimated_context_tokens / context_window`，两者都缺省时才不要自行推算。`cache_read_tokens`/`cache_creation_tokens` 已包含在 `input_tokens` 内，汇总时不得重复相加。`duration_ms` 是本次物理请求从发出到流结束的耗时（不含重试等待、限速和预处理）；`first_token_ms` / `last_token_ms` 是请求发出到首个/最后一个原始模型输出事件的耗时；三者缺省表示未测量，`0` 是有效值。生成速度由客户端用 `(output_tokens - 1) / (last_token_ms - first_token_ms)` 计算，条件不满足时显示占位符。
 - `agent.tool_start`：`params` 是工具入参对象，`intent` 是可选意图描述；`run_id` 用于丢弃旧 run 的迟到事件。
-- `agent.tool_end`：`result` 是展示用文本（可能被截断），`result_truncated=true` 时 `result_bytes` 给出原始字节数；`error=true` 表示工具执行失败；`duration_ms` 是 Guard 通过后到工具返回的执行段耗时；`read_image` 的 `metadata` 为 `{kind:"image_loaded", images:[AttachmentRef...]}`。
+- `agent.tool_end`：`result` 是展示用文本（可能被截断），`result_truncated=true` 时 `result_bytes` 给出原始字节数；`error=true` 表示工具执行失败；`duration_ms` 是 Guard 通过后到工具返回的执行段耗时（缺省表示未进入执行段，`0` 是有效值）；`read_image` 的 `metadata` 为 `{kind:"image_loaded", images:[AttachmentRef...]}`。
 - `agent.ask_user`：`allow_custom=true` 表示除 `options` 外还接受自定义文本回答；`can_reply=false` 时本客户端只展示不回复。
 - `session.user_message`：`message_id`/`client_msg_id` 用于与 steering 消息关联；普通消息可能只有 `parts`。
 

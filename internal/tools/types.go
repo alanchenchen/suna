@@ -27,7 +27,9 @@ type Result struct {
 	Metadata  map[string]any       `json:"metadata,omitempty"`
 	Images    []model.ContentBlock `json:"images,omitempty"`
 	// Duration 是 Guard 通过后到工具返回的执行段墙钟时间，由 Agent 填写，不进入模型上下文或 metadata。
-	Duration time.Duration `json:"-"`
+	// DurationSet 区分真实 0ms 与未进入执行段（如 Guard 拒绝或参数校验失败）。
+	Duration    time.Duration `json:"-"`
+	DurationSet bool          `json:"-"`
 }
 
 func TextResult(content string) Result { return Result{Content: content} }

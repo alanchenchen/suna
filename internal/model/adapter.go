@@ -177,14 +177,20 @@ type Chunk struct {
 	Usage            *Usage      `json:"usage,omitempty"`
 	Finish           *FinishInfo `json:"finish,omitempty"`
 	Error            *ModelError `json:"error,omitempty"`
+	// Timing 只在终态 chunk（Done 或 Error）上由 Adapter 填写，记录本次物理请求的真实计时事实。
+	Timing *RequestTiming `json:"-"`
 }
 
-// RequestTiming 是一次物理模型请求的计时与用途事实：Duration 为发出到流结束，
-// FirstToken 为发出到首个可见 chunk；重试等待不计入。
+// RequestTiming 是一次物理模型请求的计时与用途事实：起点紧邻 SDK 发出 HTTP 请求之前，
+// 重试等待、限速、参数校验和请求体预处理不计入。FirstToken / LastToken 以 presence 表达缺失，
+// 0ms 是合法测量值。
 type RequestTiming struct {
-	Duration   time.Duration
-	FirstToken time.Duration
-	Purpose    string
+	Duration      time.Duration
+	FirstToken    time.Duration
+	LastToken     time.Duration
+	HasFirstToken bool
+	HasLastToken  bool
+	Purpose       string
 }
 
 // Usage 记录一次模型调用的 token 用量，用于 TUI 状态栏和 usage_log。
@@ -194,6 +200,8 @@ type Usage struct {
 	CacheCreationTokens int `json:"cache_creation_tokens"`
 	OutputTokens        int `json:"output_tokens"`
 	TotalTokens         int `json:"total_tokens"`
+	// ReasoningTokens 是 provider 输出明细中的隐藏 reasoning token；仅用于判断流式输出是否覆盖完整 output token。
+	ReasoningTokens int `json:"reasoning_tokens,omitempty"`
 }
 
 // Adapter 抽象具体模型供应商，Agent 只依赖这个接口而不直接依赖 SDK。

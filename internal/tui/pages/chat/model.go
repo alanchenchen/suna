@@ -28,14 +28,16 @@ const (
 
 // Model 持有 Chat 页面运行态。迁移期间 daemon 命令和样式仍由 root TUI 注入。
 
+// SkillLoadView 的 DurationSet 表示 Runtime 上报了执行段耗时；0ms 有效，false 时前端才用本地时间回退。
 type SkillLoadView struct {
-	ID        string
-	Name      string
-	Status    string
-	StartedAt time.Time
-	EndedAt   time.Time
-	Duration  time.Duration
-	Error     bool
+	ID          string
+	Name        string
+	Status      string
+	StartedAt   time.Time
+	EndedAt     time.Time
+	Duration    time.Duration
+	DurationSet bool
+	Error       bool
 }
 
 type StreamingTextState struct {

@@ -132,14 +132,14 @@ type TUI struct {
 	compactTerminalID    string
 
 	// Usage/context 统计，只用于状态栏展示。
-	sessionInputTok  int
-	sessionOutputTok int
-	sessionCachedTok int
-	lastInputTok     int
-	lastOutputTok    int
-	lastCachedTok    int
-	lastDuration     time.Duration
-	lastFirstToken   time.Duration
+	// 本轮累计：跨同一 run 的多次模型请求；新 run/切会话/idle 时清零。
+	turnInputTok    int
+	turnOutputTok   int
+	turnCachedTok   int
+	turnSpeedOutput int64
+	turnDecode      time.Duration
+	// turnRunID 记录本轮累计归属；同 run 后续 usage 到达时不因缺少 running 事件顺序而清零。
+	turnRunID        string
 	hasUsage         bool
 	contextTokens    int
 	contextWindow    int

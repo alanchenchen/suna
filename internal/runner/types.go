@@ -88,8 +88,9 @@ type ToolResultEvent struct {
 	Result   string
 	Error    bool
 	Metadata map[string]any
-	// Duration 是 Guard 通过后到工具返回的执行段墙钟时间。
-	Duration time.Duration
+	// Duration 是 Guard 通过后到工具返回的执行段墙钟时间；HasDuration 区分 0ms 与未执行。
+	Duration    time.Duration
+	HasDuration bool
 }
 
 type UsageEvent struct {
@@ -100,10 +101,15 @@ type UsageEvent struct {
 	ContextTokens          int
 	EstimatedContextTokens int
 	ContextWindow          int
-	// Duration 是本次物理模型请求从发出到流结束的墙钟时间，不含重试等待。
-	Duration time.Duration
-	// FirstToken 是请求发出到首个可见 chunk 的时长；无可见输出时为 0。
-	FirstToken time.Duration
+	// Duration 是本次物理模型请求从发出到流结束的墙钟时间，不含重试等待、限速与预处理；
+	// HasDuration 区分真实 0ms 与未测量。
+	Duration    time.Duration
+	HasDuration bool
+	// FirstToken / LastToken 来自 Adapter 的原始输出事件；Has* 区分 0ms 与缺失。
+	FirstToken    time.Duration
+	LastToken     time.Duration
+	HasFirstToken bool
+	HasLastToken  bool
 }
 
 // ToolExecution 是一次具体工具调用的不可变上下文。

@@ -448,15 +448,15 @@ func TestRenderChatStatusBarShowsContextAndUsage(t *testing.T) {
 	tui.hasUsage = true
 	tui.contextTokens = 36200
 	tui.contextWindow = 400000
-	tui.lastInputTok = 32600
-	tui.lastOutputTok = 2300
-	tui.lastCachedTok = 29700
-	tui.lastDuration = 47 * time.Second
-	tui.lastFirstToken = time.Second
+	tui.turnInputTok = 32600
+	tui.turnOutputTok = 2300
+	tui.turnCachedTok = 29700
+	tui.turnSpeedOutput = 2299
+	tui.turnDecode = 46 * time.Second
 
 	raw := tui.renderChatStatusBar()
 	got := stripANSIForTest(raw)
-	for _, want := range []string{"ctx 36.2k/400k", "9%", "↑32.6k", "↓2.3k", "cached 29.7k", "50t/s"} {
+	for _, want := range []string{"ctx 36.2k/400k", "9%", "↑32.6k", "↓2.3k", "cached 29.7k", "50 token/s"} {
 		if !strings.Contains(got, want) && !strings.Contains(raw, want) {
 			t.Fatalf("renderChatStatusBar() = %q, want %q", got, want)
 		}

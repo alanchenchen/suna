@@ -179,7 +179,7 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | | | `attempt` | int? | 仅 `retrying` 出现，第几次自动重试，从 `1` 开始。 | 展示重试进度。 |
 | | | `delay_ms` | int? | 仅 `retrying` 出现，下一次重试前的等待时间。 | 展示倒计时。 |
 | | | `elapsed_ms` / `budget_ms` | int? | 当前恢复已持续时间 / 本次恢复总预算。 | 展示恢复进度；不要据此推算尝试次数。 |
-| | | `duration_ms` | int? | 仅终态出现，整个 run 的墙钟时间。 | 展示本轮总耗时，覆盖客户端本地计时。 |
+| | | `duration_ms` | int? | 仅终态出现，整个 run 从创建起的墙钟时间。 | 展示本轮总耗时，覆盖客户端本地计时。 |
 | | | `error` | object? | `ModelError`：`kind` / `message` / `status_code` / `code` / `type` / `provider` / `model`。 | 展示上游错误；不据此判断 retry。 |
 | | | `run_error` | object? | `{kind, model_ref}`，模型请求前的前置条件失败。 | 按 `kind` 分支引导用户处理。 |
 | | | `resume_available` | bool? | 仅 `failed` 时可能为 true。 | 提供“继续/恢复”，调用 `agent.resumeRun`。 |
@@ -195,11 +195,12 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | | | `run_id` | string? | 事件归属 run。 | 关联同一 run 的事件。 |
 | | | `input_tokens` / `output_tokens` | int | 本次请求输入 / 输出 token。 | 累加展示。 |
 | | | `cache_read_tokens` / `cache_creation_tokens` | int? | 缓存读写明细，**已包含在 `input_tokens` 内**。 | 汇总时不得重复相加。 |
-| | | `context_tokens` | int? | 最近一次请求的实际上下文 token。 | 展示上下文占用。 |
-| | | `estimated_context_tokens` | int? | 估算值。 | 与 `context_tokens` 都缺省时不要自行推算。 |
+| | | `context_tokens` | int? | 最近一次请求 provider 实测的 input+output 总量。 | 诊断用途，不用于主上下文百分比。 |
+| | | `estimated_context_tokens` | int? | 校准后的输入估算，与 Suna 内部压缩判断同源。 | 与 `context_window` 计算主上下文百分比；两者都缺省时不要自行推算。 |
 | | | `context_window` | int? | 模型上下文窗口。 | 计算占用比例。 |
-| | | `duration_ms` | int? | 本次物理模型请求从发出到流结束的耗时，不含重试等待。 | 展示耗时；速度由客户端用 tokens 计算。 |
-| | | `first_token_ms` | int? | 请求发出到首个可见 chunk（reasoning / content / tool call）的耗时；无可见输出时缺省。 | 展示首 token 延迟；客户端据此算生成速度。 |
+| | | `duration_ms` | int? | 本次物理模型请求从紧邻发出 HTTP 请求前到流结束的耗时，不含重试等待、限速和预处理；缺省表示未测量。 | 展示耗时；速度由客户端用 tokens 计算。 |
+| | | `first_token_ms` | int? | 请求发出到首个原始模型输出事件（reasoning / content / tool call）的耗时；控制事件不算；缺省表示未测量。 | 展示首 token 延迟；与 `last_token_ms` 一起计算生成速度。 |
+| | | `last_token_ms` | int? | 请求发出到最后一个原始模型输出事件的耗时；provider 返回隐藏 reasoning token 且流中无 reasoning 输出时缺省。 | 与 `first_token_ms` 算 decode 区间。 |
 | `agent.tool_start` | session | `session_id` | string? | 事件归属 session。 | 多 session 客户端据此路由。 |
 | | | `run_id` | string? | 事件归属 run。 | 丢弃旧 run 的迟到事件。 |
 | | | `id` | string | 工具调用 ID。 | 与 `tool_guard` / `tool_end` 关联。 |
@@ -223,7 +224,7 @@ daemon lifecycle 使用 `starting / ready / stopping`。`ready` 只表示核心 
 | | | `error` | bool? | 工具是否执行失败。 | 展示失败样式。 |
 | | | `result_truncated` | bool? | `result` 是否被截断。 | 截断时提示。 |
 | | | `result_bytes` | int? | 原始结果字节数。 | 展示原始大小。 |
-| | | `duration_ms` | int? | Guard 通过后到工具返回的执行段墙钟时间，不含审批等待。 | 展示工具耗时；缺失时客户端退回本地计时。 |
+| | | `duration_ms` | int? | Guard 通过后到工具返回的执行段墙钟时间，不含审批等待；字段缺省表示未进入执行段，`0` 是有效值。 | 展示工具耗时；缺省时客户端退回本地计时。 |
 | | | `metadata` | object? | 工具附加元数据（如 exec 退出码；`read_image` 为 `{kind:"image_loaded", images:[AttachmentRef...]}`）。 | 按需展示。 |
 | `agent.ask_user` | session | `session_id` | string? | 事件归属 session。 | 多 session 客户端据此路由。 |
 | | | `id` | string | 交互 ID。 | 回复 `agent.askReply` 时回传。 |
@@ -350,7 +351,11 @@ Method response 与 notification 共用连接，可能因并发先后到达。�
 
 只承载模型使用量、上下文和计时事实。客户端不应从 `agent.delta` 或 `agent.run` 推导 token/context；速度（tokens/s）、缓存命中率等派生值由客户端自己计算。
 
-`duration_ms` 是本次物理模型请求从发出到流结束的墙钟时间，不含重试等待；`first_token_ms` 是请求发出到首个可见 chunk 的时长，无可见输出时缺省。
+`duration_ms` 是本次物理模型请求从发出到流结束的墙钟时间，不含重试等待、限速和预处理；`first_token_ms` / `last_token_ms` 是请求发出到首个/最后一个原始模型输出事件的时长，控制事件（role-only、`message_start`、`response.created`、usage、finish）不计入。三者都用字段缺省表达未测量，`0` 是有效值。
+
+生成速度由客户端用 `(output_tokens - 1) / (last_token_ms - first_token_ms)` 计算（`output_tokens >= 2` 且 `last_token_ms > first_token_ms`）；任一条件不满足时不要编造速度。
+
+`context_tokens` 是 provider 实测的 input+output 总量，`estimated_context_tokens` 是与 Suna 内部压缩判断同源的输入估算；客户端主上下文百分比应使用 `estimated_context_tokens / context_window`，`context_tokens` 只作为诊断。
 
 `cache_read_tokens` 与 `cache_creation_tokens` 是 `input_tokens` 的可选明细，已包含在 `input_tokens` 中；汇总时不得重复相加。
 
@@ -358,7 +363,7 @@ Method response 与 notification 共用连接，可能因并发先后到达。�
 
 工具和交互事件保持独立：
 
-- `agent.tool_start` / `agent.tool_guard` / `agent.tool_end` 用于工具展示和 Guard 状态；`tool_end.duration_ms` 是 Guard 通过后到工具返回的执行段耗时，不含审批等待。
+- `agent.tool_start` / `agent.tool_guard` / `agent.tool_end` 用于工具展示和 Guard 状态；`tool_end.duration_ms` 是 Guard 通过后到工具返回的执行段耗时，不含审批等待；字段缺省表示未进入执行段，`0` 是有效执行耗时。
 - `agent.ask_user` 表示 Agent 需要用户输入；客户端必须调用 `agent.askReply` 回复。
 - `agent.guard_confirm` 表示非只读工具操作需要用户确认；客户端必须调用 `agent.guardReply` 回复。
 

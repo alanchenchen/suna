@@ -283,14 +283,15 @@ func (s *service) beginAgentRun(ctx context.Context, connID string) (*sessionRun
 }
 
 func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, inputLabel string, events <-chan agent.Event, sink protocol.EventSink) {
-	started := time.Now()
+	// 以 run 创建时刻为唯一锚点，与 current_run.elapsed_ms 保持同一时间基准。
+	started := s.daemon.sessions.runStartedAtOrNow(sessionID, runID)
 	// Agent 只会在状态保存 defer 完成后关闭 events；因此只能在这里把会话转为 idle，
 	// 避免首轮 run 的 done 通知先到、客户端断开后被空会话清理。
 	defer func() {
 		// 某些取消路径可能只关闭 event stream；在切 idle 前补齐唯一 cancelled 终态。
 		s.daemon.sessions.finishCancelling(sessionID, runID, func() {
 			sink = multiSink(s.daemon.sessions.sinksForSession(s.daemon, sessionID))
-			emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: protocol.AgentRunCancelled, DurationMs: time.Since(started).Milliseconds()})
+			emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: protocol.AgentRunCancelled, DurationMs: s.runDurationMs(sessionID, runID, started)})
 		})
 		// run 可能在最后一个连接离开时被取消；无论结束原因如何，都不能让
 		// AskUser / GuardConfirm 的协议交互继续保留 session runtime 的引用。
@@ -340,7 +341,21 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 				}
 			case agent.EventUsage:
 				flush()
-				emit(ctx, sink, protocol.NotifyUsage, protocol.UsageParams{SessionID: sessionID, RunID: runID, InputTokens: evt.InputTokens, OutputTokens: evt.OutputTokens, CacheReadTokens: evt.CacheReadTokens, CacheCreationTokens: evt.CacheCreationTokens, ContextTokens: evt.ContextTokens, EstimatedContextTokens: evt.EstimatedContextTokens, ContextWindow: evt.ContextWindow, DurationMs: evt.DurationMs, FirstTokenMs: evt.FirstTokenMs})
+				params := protocol.UsageParams{SessionID: sessionID, RunID: runID, InputTokens: evt.InputTokens, OutputTokens: evt.OutputTokens, CacheReadTokens: evt.CacheReadTokens, CacheCreationTokens: evt.CacheCreationTokens, ContextTokens: evt.ContextTokens, EstimatedContextTokens: evt.EstimatedContextTokens, ContextWindow: evt.ContextWindow}
+				if evt.Timing != nil {
+					// Timing 非 nil 即已 Start，duration 有效；首末 token 仅在实际测得时发送。
+					durationMs := evt.Timing.Duration.Milliseconds()
+					params.DurationMs = &durationMs
+					if evt.Timing.HasFirstToken {
+						firstMs := evt.Timing.FirstToken.Milliseconds()
+						params.FirstTokenMs = &firstMs
+					}
+					if evt.Timing.HasLastToken {
+						lastMs := evt.Timing.LastToken.Milliseconds()
+						params.LastTokenMs = &lastMs
+					}
+				}
+				emit(ctx, sink, protocol.NotifyUsage, params)
 			case agent.EventToolCall:
 				flush()
 				s.daemon.sessions.setPhase(sessionID, protocol.AgentRunPhaseTool)
@@ -355,7 +370,12 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 				fields := logging.Event{"conn_id": connID, "tool": evt.ToolName, "tool_error": evt.ToolError, "result_chars": len(evt.ToolResult), "display_truncated": display.truncated}
 				appendExecToolLogFields(fields, evt.ToolMetadata)
 				logging.Info("agent", "tool_result", fields)
-				emit(ctx, sink, protocol.NotifyToolEnd, protocol.ToolEndParams{SessionID: sessionID, RunID: runID, ID: evt.ToolCallID, Tool: evt.ToolName, Result: display.text, Error: evt.ToolError, ResultTruncated: display.truncated, ResultBytes: display.bytes, DurationMs: evt.ToolDuration.Milliseconds(), Metadata: evt.ToolMetadata})
+				toolParams := protocol.ToolEndParams{SessionID: sessionID, RunID: runID, ID: evt.ToolCallID, Tool: evt.ToolName, Result: display.text, Error: evt.ToolError, ResultTruncated: display.truncated, ResultBytes: display.bytes, Metadata: evt.ToolMetadata}
+				if evt.ToolDurationSet {
+					durationMs := evt.ToolDuration.Milliseconds()
+					toolParams.DurationMs = &durationMs
+				}
+				emit(ctx, sink, protocol.NotifyToolEnd, toolParams)
 			case agent.EventSkillLoad:
 				flush()
 				emit(ctx, sink, protocol.NotifySkillLoad, protocol.SkillLoadParams{Name: evt.SkillName, Status: evt.SkillLoadStatus})
@@ -423,7 +443,7 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 				case agent.StatusDone:
 					s.daemon.sessions.transitionRunState(sessionID, runID, protocol.AgentRunDone, func(state protocol.AgentRunState) {
 						logging.Info("agent", "run_done", logging.Event{"conn_id": connID, "duration_ms": time.Since(started).Milliseconds()})
-						emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: state, DurationMs: time.Since(started).Milliseconds()})
+						emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: state, DurationMs: s.runDurationMs(sessionID, runID, started)})
 						emit(ctx, sink, protocol.NotifyDaemonFullStatus, s.buildDaemonStatus(ctx, true))
 					})
 				default:
@@ -445,7 +465,7 @@ func (s *service) runAgentEvents(ctx context.Context, connID, sessionID, runID, 
 							state = protocol.AgentRunCancelled
 						}
 						s.daemon.sessions.transitionRunState(sessionID, runID, state, func(finalState protocol.AgentRunState) {
-							emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: finalState, Phase: protocol.AgentRunPhaseModel, Message: evt.Content, Error: protocolModelError(evt.ModelError), RunError: protocolRunError(evt.RunError), ResumeAvailable: resumeAvailable && finalState == protocol.AgentRunFailed, DurationMs: time.Since(started).Milliseconds()})
+							emit(ctx, sink, protocol.NotifyAgentRun, protocol.AgentRunParams{SessionID: sessionID, RunID: runID, State: finalState, Phase: protocol.AgentRunPhaseModel, Message: evt.Content, Error: protocolModelError(evt.ModelError), RunError: protocolRunError(evt.RunError), ResumeAvailable: resumeAvailable && finalState == protocol.AgentRunFailed, DurationMs: s.runDurationMs(sessionID, runID, started)})
 							emit(ctx, sink, protocol.NotifyDaemonFullStatus, s.buildDaemonStatus(ctx, true))
 						})
 					}
@@ -471,6 +491,18 @@ func appendExecToolLogFields(fields logging.Event, metadata map[string]any) {
 
 func (s *service) broadcastSessionState(ctx context.Context, sessionID string) {
 	s.daemon.broadcastSessionState(ctx, sessionID)
+}
+
+// runDurationMs 返回 run 从创建到终态的墙钟时间；run 已不在内存时退回 goroutine 起点。
+func (s *service) runDurationMs(sessionID, runID string, fallback time.Time) *int64 {
+	if elapsed := s.daemon.sessions.runElapsedMs(sessionID, runID, time.Now()); elapsed != nil {
+		return elapsed
+	}
+	elapsed := time.Since(fallback).Milliseconds()
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	return &elapsed
 }
 
 func (s *service) emitAgentRun(ctx context.Context, sessionID, ownerID string, params protocol.AgentRunParams) {
@@ -752,7 +784,9 @@ func (s *service) buildDaemonStatus(ctx context.Context, detail bool) protocol.D
 		params.Memory = &protocol.MemoryStats{Active: activeMem, Core: coreMem, Queued: queuedMem}
 		active, completed, lastID := s.daemon.agent.SessionStats(ctx)
 		params.Sessions = &protocol.SessionStats{Active: active, Completed: completed, LastID: lastID}
-		if sum, err := s.daemon.agent.UsageSummary(ctx, time.Now().Add(-24*time.Hour)); err == nil && sum != nil {
+		now := time.Now()
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+		if sum, err := s.daemon.agent.UsageSummary(ctx, today); err == nil && sum != nil {
 			usage := periodFromSummary(sum)
 			params.UsageToday = &usage
 		}

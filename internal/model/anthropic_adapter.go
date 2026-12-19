@@ -89,6 +89,8 @@ func (p *AnthropicAdapter) Complete(ctx context.Context, req CompletionRequest) 
 	ch := make(chan Chunk, adapterChunkBuffer)
 	go func() {
 		defer close(ch)
+		clock := NewRequestClock()
+		clock.Start()
 		stream := p.client.Messages.NewStreaming(ctx, params, opts...)
 		defer stream.Close()
 
@@ -114,13 +116,19 @@ func (p *AnthropicAdapter) Complete(ctx context.Context, req CompletionRequest) 
 				switch block.Type {
 				case "text":
 					if block.Text != "" {
+						clock.ObserveContent()
 						ch <- Chunk{Content: block.Text, Done: false}
 					}
 				case "thinking":
+					clock.ObserveReasoning()
 					if block.Thinking != "" {
 						ch <- Chunk{ReasoningContent: block.Thinking, Done: false}
 					}
+				case "redacted_thinking":
+					// 不透明 thinking 块是真实生成的一段思考；发生在流中时会计入首末 token 区间，但不产生可见文本。
+					clock.ObserveReasoning()
 				case "tool_use":
+					clock.ObserveContent()
 					call := &anthropicToolCallAccum{ID: block.ID, Name: block.Name}
 					if block.Input != nil {
 						if b, err := json.Marshal(block.Input); err == nil && string(b) != "{}" {
@@ -134,13 +142,18 @@ func (p *AnthropicAdapter) Complete(ctx context.Context, req CompletionRequest) 
 				switch delta.Delta.Type {
 				case "text_delta":
 					if delta.Delta.Text != "" {
+						clock.ObserveContent()
 						ch <- Chunk{Content: delta.Delta.Text, Done: false}
 					}
 				case "thinking_delta":
 					if delta.Delta.Thinking != "" {
+						clock.ObserveReasoning()
 						ch <- Chunk{ReasoningContent: delta.Delta.Thinking, Done: false}
 					}
 				case "input_json_delta":
+					if delta.Delta.PartialJSON != "" {
+						clock.ObserveContent()
+					}
 					call := toolCalls[delta.Index]
 					if call == nil {
 						call = &anthropicToolCallAccum{}
@@ -152,19 +165,20 @@ func (p *AnthropicAdapter) Complete(ctx context.Context, req CompletionRequest) 
 		}
 
 		if err := stream.Err(); err != nil {
-			ch <- Chunk{Done: true, Error: modelErrorFromProvider(err, "anthropic", modelName)}
+			ch <- Chunk{Done: true, Error: modelErrorFromProvider(err, "anthropic", modelName), Timing: clock.Timing(usage)}
 			return
 		}
+		timing := clock.Timing(usage)
 
 		calls := anthropicAccumulatedToolCalls(toolCalls)
 		if len(calls) > 0 {
 			ch <- Chunk{ToolCalls: calls, Done: false}
 		}
 		if usage != nil {
-			ch <- Chunk{Done: true, Usage: usage, Finish: finish}
+			ch <- Chunk{Done: true, Usage: usage, Finish: finish, Timing: timing}
 			return
 		}
-		ch <- Chunk{Done: true, Finish: finish}
+		ch <- Chunk{Done: true, Finish: finish, Timing: timing}
 	}()
 
 	return ch, nil

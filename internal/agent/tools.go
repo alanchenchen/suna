@@ -91,6 +91,7 @@ func (a *Agent) executeTool(ctx context.Context, call runner.ToolExecution, even
 	result := a.tools.Execute(execCtx, tools.Call{ID: id, Name: name, Params: params, Intent: call.Intent, AssistantContext: call.AssistantContext})
 	// 工具耗时只统计 Guard 通过后的执行段，不含审批等待。
 	result.Duration = time.Since(execStarted)
+	result.DurationSet = true
 	if events != nil {
 		if skillName, ok := skilltools.LoadNotificationFromResult(name, params, result); ok {
 			events <- Event{Type: EventSkillLoad, SkillName: skillName, SkillLoadStatus: "loaded"}
@@ -339,6 +340,7 @@ func (e subtaskExecutor) ExecuteTool(ctx context.Context, call runner.ToolExecut
 	execStarted := time.Now()
 	res := e.agent.tools.Execute(ctx, tools.Call{ID: call.ID, Name: name, Params: params, Intent: call.Intent, AssistantContext: call.AssistantContext})
 	res.Duration = time.Since(execStarted)
+	res.DurationSet = true
 	if !res.IsError {
 		res.Content = guard.MaskSensitiveContent(res.Content)
 	}
@@ -433,7 +435,7 @@ func (s subtaskSink) ToolCall(call runner.ToolCallEvent) {
 	s.events <- Event{Type: EventToolCall, ToolCallID: s.namespaced(call.ID), ToolName: call.Name, ToolParams: call.Params, ToolIntent: call.Intent}
 }
 func (s subtaskSink) ToolResult(result runner.ToolResultEvent) {
-	s.events <- Event{Type: EventToolResult, ToolCallID: s.namespaced(result.ID), ToolName: result.Name, ToolResult: result.Result, ToolError: result.Error, ToolMetadata: result.Metadata, ToolDuration: result.Duration}
+	s.events <- Event{Type: EventToolResult, ToolCallID: s.namespaced(result.ID), ToolName: result.Name, ToolResult: result.Result, ToolError: result.Error, ToolMetadata: result.Metadata, ToolDuration: result.Duration, ToolDurationSet: result.HasDuration}
 }
 func (s subtaskSink) namespaced(id string) string {
 	return "spawn:" + s.spawnID + ":" + id
@@ -577,10 +579,20 @@ func (a *Agent) guardLLMReview(ctx context.Context, req guard.ReviewRequest) (st
 	if err != nil {
 		return "", err
 	}
-	return readGuardReviewStream(ctx, ch, model.LLMGuardReviewTimeout)
+	out, usage, timing, err := readGuardReviewStream(ctx, ch, model.LLMGuardReviewTimeout)
+	if usage != nil {
+		// chunk 上的 Timing 与日志 goroutine 共享，落库前复制，避免并发写产生竞态。
+		var recorded model.RequestTiming
+		if timing != nil {
+			recorded = *timing
+		}
+		recorded.Purpose = request.Purpose
+		a.RecordUsage(context.WithoutCancel(ctx), binding.ModelID(), usage, recorded)
+	}
+	return out, err
 }
 
-func readGuardReviewStream(ctx context.Context, ch <-chan model.Chunk, timeout time.Duration) (string, error) {
+func readGuardReviewStream(ctx context.Context, ch <-chan model.Chunk, timeout time.Duration) (string, *model.Usage, *model.RequestTiming, error) {
 	// Guard review 只需要短 JSON；长时间无响应时 fail-closed 拒绝，不能阻塞工具执行链路。
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -595,26 +607,34 @@ func readGuardReviewStream(ctx context.Context, ch <-chan model.Chunk, timeout t
 	}
 
 	var result strings.Builder
+	var usage *model.Usage
+	var timing *model.RequestTiming
 	for {
 		select {
 		case chunk, ok := <-ch:
 			if !ok {
-				return result.String(), nil
+				return result.String(), usage, timing, nil
 			}
 			resetTimer()
+			if chunk.Timing != nil {
+				timing = chunk.Timing
+			}
+			if chunk.Usage != nil {
+				usage = chunk.Usage
+			}
 			if chunk.Error != nil {
-				return "", chunk.Error
+				return "", usage, timing, chunk.Error
 			}
 			if chunk.Content != "" {
 				result.WriteString(chunk.Content)
 			}
 			if chunk.Done {
-				return result.String(), nil
+				return result.String(), usage, timing, nil
 			}
 		case <-timer.C:
-			return "", fmt.Errorf("guard review LLM stream timeout")
+			return "", usage, timing, fmt.Errorf("guard review LLM stream timeout")
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", usage, timing, ctx.Err()
 		}
 	}
 }

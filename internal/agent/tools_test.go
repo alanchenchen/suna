@@ -102,7 +102,7 @@ func TestSpawnToolSchemaDoesNotExposeTimeout(t *testing.T) {
 
 func TestReadGuardReviewStreamTimesOutWithoutChunks(t *testing.T) {
 	ch := make(chan model.Chunk)
-	_, err := readGuardReviewStream(context.Background(), ch, time.Millisecond)
+	_, _, _, err := readGuardReviewStream(context.Background(), ch, time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "guard review LLM stream timeout") {
 		t.Fatalf("readGuardReviewStream error = %v, want timeout", err)
 	}
@@ -113,7 +113,7 @@ func TestReadGuardReviewStreamResetsTimeoutOnChunk(t *testing.T) {
 	ch <- model.Chunk{Content: `{"decision":"approve"}`}
 	ch <- model.Chunk{Done: true}
 
-	got, err := readGuardReviewStream(context.Background(), ch, time.Second)
+	got, _, _, err := readGuardReviewStream(context.Background(), ch, time.Second)
 	if err != nil {
 		t.Fatalf("readGuardReviewStream error = %v", err)
 	}

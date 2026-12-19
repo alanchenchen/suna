@@ -715,6 +715,7 @@ func TestUsageNotificationPrefersEstimatedContextTokens(t *testing.T) {
 	tui := &TUI{}
 
 	tui.handleUsageNotification(protocol.UsageParams{
+		RunID:                  "run-1",
 		InputTokens:            160000,
 		OutputTokens:           120,
 		ContextTokens:          160120,
@@ -725,8 +726,8 @@ func TestUsageNotificationPrefersEstimatedContextTokens(t *testing.T) {
 	if got, want := tui.contextTokens, 98000; got != want {
 		t.Fatalf("contextTokens = %d, want %d", got, want)
 	}
-	if got, want := tui.lastInputTok, 160000; got != want {
-		t.Fatalf("lastInputTok = %d, want provider input %d", got, want)
+	if got, want := tui.turnInputTok, 160000; got != want {
+		t.Fatalf("turnInputTok = %d, want provider input %d", got, want)
 	}
 }
 
@@ -734,6 +735,7 @@ func TestUsageNotificationFallsBackToProviderContextTokens(t *testing.T) {
 	tui := &TUI{}
 
 	tui.handleUsageNotification(protocol.UsageParams{
+		RunID:         "run-1",
 		InputTokens:   42000,
 		OutputTokens:  200,
 		ContextTokens: 42200,

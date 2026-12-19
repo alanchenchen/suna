@@ -342,7 +342,7 @@ func (t *TUI) renderSelectedSubtaskTools(block *toolBlock, parent *toolEntry, in
 		dur := ""
 		if child.Status == toolview.StatusRunning && !child.StartedAt.IsZero() {
 			dur = liveElapsedPlaceholder(child.StartedAt)
-		} else if fixed := fixedToolDuration(child); fixed > 0 {
+		} else if fixed, ok := reportedToolDuration(child); ok {
 			dur = toolview.FormatCompactDuration(fixed)
 		}
 		durWidth := 0
@@ -594,21 +594,22 @@ func (t *TUI) subtaskDuration(te *toolEntry) string {
 	if te.Status == toolview.StatusRunning && !te.StartedAt.IsZero() {
 		return liveElapsedPlaceholder(te.StartedAt)
 	}
-	if fixed := fixedToolDuration(te); fixed > 0 {
+	if fixed, ok := reportedToolDuration(te); ok {
 		return toolview.FormatCompactDuration(fixed)
 	}
 	return ""
 }
 
-func fixedToolDuration(te *toolEntry) time.Duration {
+// reportedToolDuration 优先使用 Runtime 上报的执行段终值，缺失时才退回本地观察的完整区间。
+func reportedToolDuration(te *toolEntry) (time.Duration, bool) {
 	if te == nil {
-		return 0
+		return 0, false
 	}
-	if te.Duration > 0 {
-		return te.Duration
+	if te.DurationSet || te.Duration > 0 {
+		return te.Duration, true
 	}
 	if te.StartedAt.IsZero() || te.EndedAt.IsZero() || !te.EndedAt.After(te.StartedAt) {
-		return 0
+		return 0, false
 	}
-	return te.EndedAt.Sub(te.StartedAt)
+	return te.EndedAt.Sub(te.StartedAt), true
 }

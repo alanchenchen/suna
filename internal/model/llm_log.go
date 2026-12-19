@@ -25,7 +25,6 @@ type llmRequestStreamStats struct {
 	usageReceived  bool
 	finish         *FinishInfo
 	lastChunkAt    time.Time
-	firstTokenAt   time.Time
 }
 
 func ensureRequestID(req *CompletionRequest) string {
@@ -55,7 +54,7 @@ func resolvedRequestModel(mc config.ModelConfig, req *CompletionRequest) string 
 }
 
 func logLLMRequestStartFailure(req *CompletionRequest, route llmRoute, started time.Time, err error) {
-	fields := llmRequestFields(started, nil)
+	fields := llmRequestFields(started, nil, nil)
 	fields["usage_received"] = false
 	logLLMRequestFailure(req, route, err, fields)
 }
@@ -66,16 +65,22 @@ func logAndForwardLLMRequestStream(raw <-chan Chunk, req *CompletionRequest, rou
 	out := make(chan Chunk, adapterChunkBuffer)
 	go func() {
 		defer close(out)
-		usage, stats, failed, modelErr := collectLLMRequestStream(raw, out, started)
-		fields := llmRequestFields(started, usage)
+		usage, timing, stats, failed, modelErr := collectLLMRequestStream(raw, out, started)
+		fields := llmRequestFields(started, usage, timing)
 		fields["tool_calls"] = stats.toolCalls
 		fields["chunk_count"] = stats.chunkCount
 		fields["assistant_bytes"] = stats.assistantBytes
 		fields["reasoning_bytes"] = stats.reasoningBytes
 		fields["usage_received"] = stats.usageReceived
 		fields["finish_shape"] = inferLLMFinishShape(stats, failed)
-		if !stats.firstTokenAt.IsZero() {
-			fields["first_token_ms"] = stats.firstTokenAt.Sub(started).Milliseconds()
+		// 计时只来自 Adapter 的原始输出事件，不在转发层按 chunk 到达时间推断。
+		if timing != nil {
+			if timing.HasFirstToken {
+				fields["first_token_ms"] = timing.FirstToken.Milliseconds()
+			}
+			if timing.HasLastToken {
+				fields["last_token_ms"] = timing.LastToken.Milliseconds()
+			}
 		}
 		addLLMRequestFinishFields(fields, stats.finish)
 		if failed {
@@ -89,20 +94,20 @@ func logAndForwardLLMRequestStream(raw <-chan Chunk, req *CompletionRequest, rou
 }
 
 // collectLLMRequestStream 只旁路统计并转发 chunk，不改变 provider 返回内容。
-func collectLLMRequestStream(raw <-chan Chunk, out chan<- Chunk, started time.Time) (*Usage, llmRequestStreamStats, bool, *ModelError) {
+func collectLLMRequestStream(raw <-chan Chunk, out chan<- Chunk, started time.Time) (*Usage, *RequestTiming, llmRequestStreamStats, bool, *ModelError) {
 	stats := llmRequestStreamStats{lastChunkAt: started}
 	var usage *Usage
+	var timing *RequestTiming
 	for chunk := range raw {
+		if chunk.Timing != nil {
+			timing = chunk.Timing
+		}
 		if chunk.Error != nil {
 			out <- chunk
-			return usage, stats, true, chunk.Error
+			return usage, timing, stats, true, chunk.Error
 		}
 		stats.chunkCount++
-		now := time.Now()
-		stats.lastChunkAt = now
-		if stats.firstTokenAt.IsZero() && (chunk.Content != "" || chunk.ReasoningContent != "" || len(chunk.ToolCalls) > 0) {
-			stats.firstTokenAt = now
-		}
+		stats.lastChunkAt = time.Now()
 		stats.assistantBytes += len(chunk.Content)
 		stats.reasoningBytes += len(chunk.ReasoningContent)
 		stats.toolCalls += len(chunk.ToolCalls)
@@ -115,17 +120,24 @@ func collectLLMRequestStream(raw <-chan Chunk, out chan<- Chunk, started time.Ti
 		}
 		out <- chunk
 	}
-	return usage, stats, false, nil
+	return usage, timing, stats, false, nil
 }
 
-func llmRequestFields(started time.Time, usage *Usage) logging.Event {
-	fields := logging.Event{"duration_ms": time.Since(started).Milliseconds()}
+func llmRequestFields(started time.Time, usage *Usage, timing *RequestTiming) logging.Event {
+	duration := time.Since(started)
+	if timing != nil {
+		duration = timing.Duration
+	}
+	fields := logging.Event{"duration_ms": duration.Milliseconds()}
 	if usage != nil {
 		fields["input_tokens"] = usage.InputTokens
 		fields["output_tokens"] = usage.OutputTokens
 		fields["cache_read_tokens"] = usage.CacheReadTokens
 		fields["cache_creation_tokens"] = usage.CacheCreationTokens
 		fields["context_tokens"] = usage.TotalTokens
+		if usage.ReasoningTokens > 0 {
+			fields["reasoning_tokens"] = usage.ReasoningTokens
+		}
 	}
 	return fields
 }

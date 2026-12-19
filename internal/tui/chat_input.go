@@ -228,15 +228,28 @@ func (t *TUI) setInputValue(input string) {
 		t.layoutChat()
 	}
 }
+
+// resetTurnUsage 清空本轮累计 token/s；新 run 起点调用，ctx 占用不归零。
+func (t *TUI) resetTurnUsage() {
+	t.turnInputTok = 0
+	t.turnOutputTok = 0
+	t.turnCachedTok = 0
+	t.turnSpeedOutput = 0
+	t.turnDecode = 0
+	t.turnRunID = ""
+}
+
+// resetTurnUsageFor 只在新 run 边界清空本轮累计；同 run 的后续 usage 不重置，空 runID 不构成边界。
+func (t *TUI) resetTurnUsageFor(runID string) {
+	if runID == "" || runID == t.turnRunID {
+		return
+	}
+	t.resetTurnUsage()
+	t.turnRunID = runID
+}
+
 func (t *TUI) resetConversationStats() {
-	t.sessionInputTok = 0
-	t.sessionOutputTok = 0
-	t.sessionCachedTok = 0
-	t.lastInputTok = 0
-	t.lastOutputTok = 0
-	t.lastCachedTok = 0
-	t.lastDuration = 0
-	t.lastFirstToken = 0
+	t.resetTurnUsage()
 	t.hasUsage = false
 	t.runStartedAt = time.Time{}
 	t.activeRunID = ""

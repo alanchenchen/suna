@@ -26,6 +26,7 @@ type GuardInfo struct {
 }
 
 // Entry 是 Chat transcript 中单个工具调用的展示模型。
+// DurationSet 表示 Runtime 上报了执行段耗时，0ms 也是有效值；false 时才允许客户端用本地观察回退。
 type Entry struct {
 	ID              string
 	LocalID         string
@@ -40,6 +41,7 @@ type Entry struct {
 	StartedAt       time.Time
 	EndedAt         time.Time
 	Duration        time.Duration
+	DurationSet     bool
 	Result          string
 	ResultTruncated bool
 	ResultBytes     int

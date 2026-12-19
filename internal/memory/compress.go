@@ -73,12 +73,11 @@ func (c *Compressor) Generate(ctx context.Context, binding *model.ModelBinding, 
 		return empty, nil, model.RequestTiming{}, fmt.Errorf("compression request exceeds planned capacity")
 	}
 	request := model.CompletionRequest{Purpose: "compress", Invocation: invocation, Messages: []model.Message{model.NewTextMessage(model.RoleUser, text)}, MaxTokens: generationBudget}
-	started := time.Now()
 	chunks, err = binding.Complete(ctx, request)
 	if err != nil {
 		return empty, nil, model.RequestTiming{}, err
 	}
-	raw, usage, timing, err := readCompactStream(ctx, chunks, generationBudget, started)
+	raw, usage, timing, err := readCompactStream(ctx, chunks, generationBudget)
 	timing.Purpose = request.Purpose
 	if err != nil {
 		return empty, usage, timing, err
@@ -90,18 +89,21 @@ func (c *Compressor) Generate(ctx context.Context, binding *model.ModelBinding, 
 	return output, usage, timing, err
 }
 
-func readCompactStream(ctx context.Context, chunks <-chan model.Chunk, budget int, started time.Time) (string, *model.Usage, model.RequestTiming, error) {
+func readCompactStream(ctx context.Context, chunks <-chan model.Chunk, budget int) (string, *model.Usage, model.RequestTiming, error) {
 	timer := time.NewTimer(model.LLMCompactIdleTimeout)
 	defer timer.Stop()
 	var output strings.Builder
 	var usage *model.Usage
 	var finish *model.FinishInfo
-	var firstToken time.Duration
+	var timing model.RequestTiming
 	for {
 		select {
 		case chunk, ok := <-chunks:
 			if !ok {
-				return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, fmt.Errorf("compression did not report a complete response")
+				return "", usage, timing, fmt.Errorf("compression did not report a complete response")
+			}
+			if chunk.Timing != nil {
+				timing = *chunk.Timing
 			}
 			if !timer.Stop() {
 				select {
@@ -117,25 +119,22 @@ func readCompactStream(ctx context.Context, chunks <-chan model.Chunk, budget in
 				finish = chunk.Finish
 			}
 			if chunk.Error != nil {
-				return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, chunk.Error
-			}
-			if firstToken == 0 && chunk.Content != "" {
-				firstToken = time.Since(started)
+				return "", usage, timing, chunk.Error
 			}
 			if output.Len()+len(chunk.Content) > budget*16 {
-				return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, fmt.Errorf("compression output exceeds bounded buffer")
+				return "", usage, timing, fmt.Errorf("compression output exceeds bounded buffer")
 			}
 			output.WriteString(chunk.Content)
 			if chunk.Done {
 				if !completeCompactFinish(finish) {
-					return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, fmt.Errorf("compression did not report a complete response")
+					return "", usage, timing, fmt.Errorf("compression did not report a complete response")
 				}
-				return output.String(), usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, nil
+				return output.String(), usage, timing, nil
 			}
 		case <-timer.C:
-			return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, fmt.Errorf("compression stream idle timeout")
+			return "", usage, timing, fmt.Errorf("compression stream idle timeout")
 		case <-ctx.Done():
-			return "", usage, model.RequestTiming{Duration: time.Since(started), FirstToken: firstToken}, ctx.Err()
+			return "", usage, timing, ctx.Err()
 		}
 	}
 }

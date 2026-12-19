@@ -124,7 +124,7 @@ func (t *TUI) renderSkillLoadMessage(p *chatpage.SkillLoadView) string {
 		Padding(0, 1).
 		Render(name)
 	content := badge + " " + nameBadge
-	if p.Duration > 0 {
+	if p.DurationSet || p.Duration > 0 {
 		content += styleDim.Render(" · ") + styleMuted.Render(toolview.FormatCompactDuration(p.Duration))
 	} else if p.Status == "loading" && !p.StartedAt.IsZero() {
 		content += styleDim.Render(" · ") + liveElapsedPlaceholder(p.StartedAt)

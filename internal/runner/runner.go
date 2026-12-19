@@ -113,6 +113,12 @@ func (r *Runner) Run(ctx context.Context, req Request) (Result, error) {
 			if r.Calibrator != nil && usage.InputTokens > 0 {
 				r.Calibrator.Observe(modelRef, rawEstimatedTokens, usage.InputTokens)
 			}
+			var timing model.RequestTiming
+			timingSet := comp.timing != nil
+			if timingSet {
+				timing = *comp.timing
+			}
+			timing.Purpose = req.Purpose
 			if r.Sink != nil {
 				contextTokens := usage.TotalTokens
 				if contextTokens <= 0 {
@@ -126,12 +132,16 @@ func (r *Runner) Run(ctx context.Context, req Request) (Result, error) {
 					ContextTokens:          contextTokens,
 					EstimatedContextTokens: estimatedContextTokens,
 					ContextWindow:          contextWindow,
-					Duration:               comp.duration,
-					FirstToken:             comp.firstToken,
+					Duration:               timing.Duration,
+					HasDuration:            timingSet,
+					FirstToken:             timing.FirstToken,
+					LastToken:              timing.LastToken,
+					HasFirstToken:          timing.HasFirstToken,
+					HasLastToken:           timing.HasLastToken,
 				})
 			}
 			if r.UsageSink != nil {
-				r.UsageSink.RecordUsage(ctx, modelID, usage, model.RequestTiming{Duration: comp.duration, FirstToken: comp.firstToken, Purpose: req.Purpose})
+				r.UsageSink.RecordUsage(ctx, modelID, usage, timing)
 			}
 		}
 
@@ -237,7 +247,7 @@ func (r *Runner) Run(ctx context.Context, req Request) (Result, error) {
 			}
 			req.Working.SetMessages(ordered)
 			r.toolImages = append(r.toolImages, execResult.result.Images...)
-			pendingResults = append(pendingResults, ToolResultEvent{ID: execResult.tc.ID, Name: execResult.tc.Name, Result: execResult.result.Content, Error: execResult.result.IsError, Metadata: execResult.result.Metadata, Duration: execResult.result.Duration})
+			pendingResults = append(pendingResults, ToolResultEvent{ID: execResult.tc.ID, Name: execResult.tc.Name, Result: execResult.result.Content, Error: execResult.result.IsError, Metadata: execResult.result.Metadata, Duration: execResult.result.Duration, HasDuration: execResult.result.DurationSet})
 			if err := r.checkpoint(ctx); err != nil {
 				if saveErr == nil {
 					saveErr = err
@@ -327,22 +337,21 @@ func (r *Runner) completeWithRecovery(ctx context.Context, binding *model.ModelB
 		if !recoveryStarted.IsZero() {
 			requestCtx, cancelRequest = context.WithDeadline(ctx, deadline)
 		}
-		attemptStarted := time.Now()
 		ch, err := binding.Complete(requestCtx, *completionReq)
 		if err != nil {
 			lastErr = err
 		} else {
-			content, toolCalls, usage, firstToken, streamErr, visibleOutput := r.readStream(requestCtx, ch, streamTimeout, dynamicReasoningTimeout, req, attemptStarted)
+			content, toolCalls, usage, timing, streamErr, visibleOutput := r.readStream(requestCtx, ch, streamTimeout, dynamicReasoningTimeout, req)
 			if streamErr == nil {
 				cancelRequest()
 				if attempt > 1 {
 					logModelRecovery("recovered", completionReq, modelRef, attempt, 0, nil)
 				}
-				return completionResult{content: content, toolCalls: toolCalls, usage: usage, duration: time.Since(attemptStarted), firstToken: firstToken}, nil
+				return completionResult{content: content, toolCalls: toolCalls, usage: usage, timing: timing}, nil
 			}
 			if visibleOutput {
 				cancelRequest()
-				return completionResult{content: content, toolCalls: toolCalls, usage: usage, duration: time.Since(attemptStarted), firstToken: firstToken}, streamErr
+				return completionResult{content: content, toolCalls: toolCalls, usage: usage, timing: timing}, streamErr
 			}
 			lastErr = streamErr
 		}
@@ -387,11 +396,10 @@ func (r *Runner) completeWithRecovery(ctx context.Context, binding *model.ModelB
 
 // completionResult 是一次成功（或已产生可见输出）的模型请求结果与计时事实。
 type completionResult struct {
-	content    string
-	toolCalls  []model.ToolCall
-	usage      *model.Usage
-	duration   time.Duration
-	firstToken time.Duration
+	content   string
+	toolCalls []model.ToolCall
+	usage     *model.Usage
+	timing    *model.RequestTiming
 }
 
 func logModelRecovery(status string, req *model.CompletionRequest, modelRef string, attempt int, delay time.Duration, err error) {
@@ -435,12 +443,12 @@ func requestIDForRecovery(req *model.CompletionRequest) string {
 	return ""
 }
 
-func (r *Runner) readStream(ctx context.Context, ch <-chan model.Chunk, streamTimeout time.Duration, dynamicReasoningTimeout bool, req Request, attemptStarted time.Time) (string, []model.ToolCall, *model.Usage, time.Duration, error, bool) {
+func (r *Runner) readStream(ctx context.Context, ch <-chan model.Chunk, streamTimeout time.Duration, dynamicReasoningTimeout bool, req Request) (string, []model.ToolCall, *model.Usage, *model.RequestTiming, error, bool) {
 	var contentBuilder strings.Builder
 	var toolCalls []model.ToolCall
 	var lastUsage *model.Usage
 	var visibleOutput bool
-	var firstToken time.Duration
+	var timing *model.RequestTiming
 	var finish *model.FinishInfo
 	timer := time.NewTimer(streamTimeout)
 	defer timer.Stop()
@@ -449,7 +457,10 @@ func (r *Runner) readStream(ctx context.Context, ch <-chan model.Chunk, streamTi
 		select {
 		case chunk, ok := <-ch:
 			if !ok {
-				return contentBuilder.String(), toolCalls, lastUsage, firstToken, fmt.Errorf("model stream closed before completion"), visibleOutput
+				return contentBuilder.String(), toolCalls, lastUsage, timing, fmt.Errorf("model stream closed before completion"), visibleOutput
+			}
+			if chunk.Timing != nil {
+				timing = chunk.Timing
 			}
 			if dynamicReasoningTimeout && chunk.ReasoningContent != "" {
 				streamTimeout = defaultReasoningIdleTimeout
@@ -462,13 +473,10 @@ func (r *Runner) readStream(ctx context.Context, ch <-chan model.Chunk, streamTi
 			}
 			timer.Reset(streamTimeout)
 			if ctx.Err() != nil {
-				return contentBuilder.String(), toolCalls, lastUsage, firstToken, ctx.Err(), visibleOutput
+				return contentBuilder.String(), toolCalls, lastUsage, timing, ctx.Err(), visibleOutput
 			}
 			if chunk.Error != nil {
-				return contentBuilder.String(), toolCalls, lastUsage, firstToken, chunk.Error, visibleOutput
-			}
-			if firstToken == 0 && (chunk.ReasoningContent != "" || chunk.Content != "" || len(chunk.ToolCalls) > 0) {
-				firstToken = time.Since(attemptStarted)
+				return contentBuilder.String(), toolCalls, lastUsage, timing, chunk.Error, visibleOutput
 			}
 			if chunk.ReasoningContent != "" && req.EmitReasoning && r.Sink != nil {
 				visibleOutput = true
@@ -494,23 +502,23 @@ func (r *Runner) readStream(ctx context.Context, ch <-chan model.Chunk, streamTi
 			if chunk.Done {
 				// Done 只表示本地流结束；完整检查点还需供应商明确的完成标记。
 				if finish == nil || (finish.Status == "" && finish.Reason == "") {
-					return contentBuilder.String(), toolCalls, lastUsage, firstToken, fmt.Errorf("model response has no completion marker"), visibleOutput
+					return contentBuilder.String(), toolCalls, lastUsage, timing, fmt.Errorf("model response has no completion marker"), visibleOutput
 				}
 				if finish.IncompleteReason != "" || (finish.Status != "" && finish.Status != "completed") {
-					return contentBuilder.String(), toolCalls, lastUsage, firstToken, fmt.Errorf("model response was incomplete (%s %s)", finish.Status, finish.Reason), visibleOutput
+					return contentBuilder.String(), toolCalls, lastUsage, timing, fmt.Errorf("model response was incomplete (%s %s)", finish.Status, finish.Reason), visibleOutput
 				}
 				switch finish.Reason {
 				case "", "stop", "end_turn", "stop_sequence", "tool_calls", "tool_use", "refusal":
 					// Anthropic 的 refusal 是完整拒绝答复，不是截断或请求失败。
 				default:
-					return contentBuilder.String(), toolCalls, lastUsage, firstToken, fmt.Errorf("model response was incomplete (%s %s)", finish.Status, finish.Reason), visibleOutput
+					return contentBuilder.String(), toolCalls, lastUsage, timing, fmt.Errorf("model response was incomplete (%s %s)", finish.Status, finish.Reason), visibleOutput
 				}
-				return contentBuilder.String(), toolCalls, lastUsage, firstToken, nil, visibleOutput
+				return contentBuilder.String(), toolCalls, lastUsage, timing, nil, visibleOutput
 			}
 		case <-timer.C:
-			return contentBuilder.String(), toolCalls, lastUsage, firstToken, fmt.Errorf("LLM stream idle timeout (%s). The model may still be thinking; continue or retry if needed", streamTimeout), visibleOutput
+			return contentBuilder.String(), toolCalls, lastUsage, timing, fmt.Errorf("LLM stream idle timeout (%s). The model may still be thinking; continue or retry if needed", streamTimeout), visibleOutput
 		case <-ctx.Done():
-			return contentBuilder.String(), toolCalls, lastUsage, firstToken, ctx.Err(), visibleOutput
+			return contentBuilder.String(), toolCalls, lastUsage, timing, ctx.Err(), visibleOutput
 		}
 	}
 }

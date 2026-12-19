@@ -407,9 +407,9 @@ func (t *TUI) renderChatStatusBar() string {
 	// 左侧最前显示当前会话项目目录（basename），空间不足时优先隐藏 cwd 而非用量。
 	// 预留 70 列给 ctx 状态与右侧用量，剩余宽度给 cwd；窄终端下 cwd 自动截断/隐藏。
 	cwdPart := t.statusBarCWD(max(0, t.width-70))
-	if !t.hasUsage {
-		// 无用量数据时也走左右分栏：右侧占位右对齐，窄终端截断，避免初始状态全部挤在左侧。
-		right := styleMuted.Render("↑? ↓? cached ? · ?t/s")
+	if !t.hasUsage || !t.hasTurnUsage() {
+		// 无用量或本轮尚未产生用量时也走左右分栏：右侧占位右对齐，避免初始状态全部挤在左侧。
+		right := styleMuted.Render("↑? ↓? cached ? · ?token/s")
 		left := "  " + cwdPart + "  " + ctxPart
 		available := max(20, t.width-2)
 		rightWidth := lipgloss.Width(right)
@@ -421,15 +421,16 @@ func (t *TUI) renderChatStatusBar() string {
 		return left + strings.Repeat(" ", pad) + right
 	}
 	tokParts := []string{
-		styleUser.Render("↑" + fmtTok(t.lastInputTok)),
-		styleAgent.Render("↓" + fmtTok(t.lastOutputTok)),
-		styleBrand.Render("cached " + fmtTok(t.lastCachedTok)),
+		styleUser.Render("↑" + fmtTok(t.turnInputTok)),
+		styleAgent.Render("↓" + fmtTok(t.turnOutputTok)),
+		styleBrand.Render("cached " + fmtTok(t.turnCachedTok)),
 	}
 	parts := []string{joinNonEmpty(tokParts, " ")}
-	if speed := t.lastDecodeSpeed(); speed > 0 {
-		parts = append(parts, fmt.Sprintf("%.0ft/s", speed))
+	if speed, ok := t.turnDecodeSpeed(); ok {
+		parts = append(parts, fmt.Sprintf("%.0f token/s", speed))
 	} else {
-		parts = append(parts, "0t/s")
+		// 缺失首末 token 或 decode 窗口无效时不编造速度，显示占位符。
+		parts = append(parts, "— token/s")
 	}
 	right := joinNonEmpty(parts, styleDim.Render(" · "))
 	// 左右分栏：左侧上下文状态，右侧用量右对齐；空间不足时优先保留上下文，截断用量。
@@ -444,17 +445,18 @@ func (t *TUI) renderChatStatusBar() string {
 	return left + strings.Repeat(" ", pad) + right
 }
 
-// lastDecodeSpeed 用 Runtime 上报的事实计算生成速度：首 token 之后的纯输出速度。
-// 缺少首 token 时间或时长无效时退回端到端速度，不猜测。
-func (t *TUI) lastDecodeSpeed() float64 {
-	if t.lastOutputTok <= 0 || t.lastDuration <= 0 {
-		return 0
+// hasTurnUsage 表示本轮已经收到过任何 token 或有效生成计时，避免新 run 开始即显示全 0。
+func (t *TUI) hasTurnUsage() bool {
+	return t.turnInputTok > 0 || t.turnOutputTok > 0 || t.turnCachedTok > 0 || t.turnSpeedOutput > 0 || t.turnDecode > 0
+}
+
+// turnDecodeSpeed 用本轮累计的有效 decode 段计算生成速度：
+// Σ(output_tokens - 1) / Σ(last_token_ms - first_token_ms)。缺少有效首末 token 时不猜测。
+func (t *TUI) turnDecodeSpeed() (float64, bool) {
+	if t.turnSpeedOutput <= 0 || t.turnDecode <= 0 {
+		return 0, false
 	}
-	decode := t.lastDuration - t.lastFirstToken
-	if decode <= 0 {
-		decode = t.lastDuration
-	}
-	return float64(t.lastOutputTok) / decode.Seconds()
+	return float64(t.turnSpeedOutput) / t.turnDecode.Seconds(), true
 }
 
 // statusBarCWD 返回状态栏左侧的项目目录片段（📁 basename），

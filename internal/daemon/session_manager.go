@@ -618,6 +618,37 @@ func (m *sessionManager) currentRunID(sessionID string) string {
 	return ""
 }
 
+// runStartedAt 返回指定 run 的创建时间；run 已切 idle 或 runID 不匹配时返回零值。
+// 终态 run.duration_ms 与 current_run.elapsed_ms 都从这里派生，避免各路径各自取起点。
+func (m *sessionManager) runStartedAt(sessionID, runID string) time.Time {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if rt := m.runtime[sessionID]; rt != nil && rt.runID == runID {
+		return rt.runStartedAt
+	}
+	return time.Time{}
+}
+
+// runStartedAtOrNow 只用于遥测兜底：run 已不存在时返回当前时间，避免 duration_ms 为负。
+func (m *sessionManager) runStartedAtOrNow(sessionID, runID string) time.Time {
+	if started := m.runStartedAt(sessionID, runID); !started.IsZero() {
+		return started
+	}
+	return time.Now()
+}
+
+func (m *sessionManager) runElapsedMs(sessionID, runID string, now time.Time) *int64 {
+	started := m.runStartedAt(sessionID, runID)
+	if started.IsZero() {
+		return nil
+	}
+	elapsed := now.Sub(started).Milliseconds()
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	return &elapsed
+}
+
 func (m *sessionManager) setStatus(sessionID string, status sessionStatus) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -758,8 +789,9 @@ func (m *sessionManager) snapshotForConn(connID string, meta memory.SessionMeta,
 		reasoningBuffer := rt.reasoning.String()
 		waitingType := rt.waitingType
 		canControl := rt.runOwner != "" && rt.runOwner == connID && rt.runState != protocol.AgentRunCancelling
+		// 终态 run 不再增长 elapsed_ms，避免 attach 快照把已结束的 run 显示成仍在计时。
 		elapsedMs := int64(0)
-		if !rt.runStartedAt.IsZero() {
+		if !rt.runStartedAt.IsZero() && state != protocol.AgentRunDone && state != protocol.AgentRunFailed && state != protocol.AgentRunCancelled {
 			elapsedMs = time.Since(rt.runStartedAt).Milliseconds()
 		}
 		m.mu.RUnlock()

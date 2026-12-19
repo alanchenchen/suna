@@ -263,7 +263,8 @@ func RenderEntry(te *Entry, nested bool, deps RenderDeps) string {
 	}
 	var statusIcon string
 	var dur string
-	if te.Duration > 0 && !IsExec(te) {
+	// DurationSet 用来保留真实的 0ms；Duration>0 兼容本地观察或调用方直接构造的 Entry。
+	if (te.DurationSet || te.Duration > 0) && !IsExec(te) {
 		dur = " " + FormatCompactDuration(te.Duration)
 	}
 	s := deps.Styles

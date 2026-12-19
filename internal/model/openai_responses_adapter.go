@@ -70,6 +70,8 @@ func (p *OpenAIResponsesAdapter) Complete(ctx context.Context, req CompletionReq
 	ch := make(chan Chunk, adapterChunkBuffer)
 	go func() {
 		defer close(ch)
+		clock := NewRequestClock()
+		clock.Start()
 		stream := p.client.Responses.NewStreaming(ctx, params, opts...)
 		defer stream.Close()
 
@@ -83,40 +85,53 @@ func (p *OpenAIResponsesAdapter) Complete(ctx context.Context, req CompletionReq
 			switch event.Type {
 			case "response.output_text.delta":
 				if event.Delta != "" {
+					clock.ObserveContent()
 					ch <- Chunk{Content: event.Delta, Done: false}
 				}
 			case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
 				if reasoning := responseReasoningContent(event); reasoning != "" {
+					if event.Type == "response.reasoning_text.delta" {
+						clock.ObserveReasoning()
+					} else {
+						clock.ObserveReasoningSummary()
+					}
 					ch <- Chunk{ReasoningContent: reasoning, Done: false}
 				}
 			case "response.function_call_arguments.delta", "response.function_call_arguments.done", "response.output_item.done", "response.output_item.added":
+				// 只把真正的函数调用开始和参数增量计入输出；done 事件只是收尾，不计末 token。
+				if event.Type == "response.output_item.added" && event.Item.Type == "function_call" {
+					clock.ObserveContent()
+				} else if event.Type == "response.function_call_arguments.delta" && event.Delta != "" {
+					clock.ObserveContent()
+				}
 				mergeResponseToolCall(event, toolCallsByID, &toolCallOrder)
 			case "response.completed":
 				u := event.Response.Usage
 				if event.JSON.Response.Valid() {
-					usage = &Usage{InputTokens: int(u.InputTokens), OutputTokens: int(u.OutputTokens), CacheReadTokens: int(u.InputTokensDetails.CachedTokens), TotalTokens: int(u.TotalTokens)}
+					usage = &Usage{InputTokens: int(u.InputTokens), OutputTokens: int(u.OutputTokens), CacheReadTokens: int(u.InputTokensDetails.CachedTokens), TotalTokens: int(u.TotalTokens), ReasoningTokens: int(u.OutputTokensDetails.ReasoningTokens)}
 					finish = responseFinishInfo(event.Response.Status, event.Response.IncompleteDetails.Reason)
 					collectResponseOutputToolCalls(event.Response.Output, toolCallsByID, &toolCallOrder)
 				}
 			case "error":
 				err := fmt.Errorf("responses error: %s", event.Message)
-				ch <- Chunk{Done: true, Error: modelErrorFromProvider(err, "openai", p.model)}
+				ch <- Chunk{Done: true, Error: modelErrorFromProvider(err, "openai", p.model), Timing: clock.Timing(usage)}
 				return
 			}
 		}
 		if err := stream.Err(); err != nil {
-			ch <- Chunk{Done: true, Error: modelErrorFromProvider(err, "openai", p.model)}
+			ch <- Chunk{Done: true, Error: modelErrorFromProvider(err, "openai", p.model), Timing: clock.Timing(usage)}
 			return
 		}
+		timing := clock.Timing(usage)
 		toolCalls := orderedResponseToolCalls(toolCallsByID, toolCallOrder)
 		if len(toolCalls) > 0 {
 			ch <- Chunk{ToolCalls: toolCalls, Done: false}
 		}
 		if usage != nil {
-			ch <- Chunk{Done: true, Usage: usage, Finish: finish}
+			ch <- Chunk{Done: true, Usage: usage, Finish: finish, Timing: timing}
 			return
 		}
-		ch <- Chunk{Done: true, Finish: finish}
+		ch <- Chunk{Done: true, Finish: finish, Timing: timing}
 	}()
 	return ch, nil
 }

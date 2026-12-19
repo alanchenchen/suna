@@ -155,8 +155,8 @@ type AgentRunParams struct {
 	DelayMs   int64 `json:"delay_ms,omitempty"`
 	ElapsedMs int64 `json:"elapsed_ms,omitempty"`
 	BudgetMs  int64 `json:"budget_ms,omitempty"`
-	// DurationMs 只在 run 终态出现，是整个 run 的墙钟时间。
-	DurationMs int64 `json:"duration_ms,omitempty"`
+	// DurationMs 只在 run 终态出现，是整个 run 的墙钟时间（从 run 创建起算）；nil 表示缺失。
+	DurationMs *int64 `json:"duration_ms,omitempty"`
 
 	Error           *ModelError `json:"error,omitempty"`
 	RunError        *RunError   `json:"run_error,omitempty"`
@@ -305,8 +305,11 @@ type UsageParams struct {
 	ContextTokens          int    `json:"context_tokens,omitempty"`
 	EstimatedContextTokens int    `json:"estimated_context_tokens,omitempty"`
 	ContextWindow          int    `json:"context_window,omitempty"`
-	DurationMs             int64  `json:"duration_ms,omitempty"`
-	FirstTokenMs           int64  `json:"first_token_ms,omitempty"`
+	// DurationMs / FirstTokenMs / LastTokenMs 是请求计时事实；nil 表示未测量，0 是有效测量值。
+	// 起点紧邻发出 HTTP 请求之前；首末 token 只统计原始模型输出事件，不含 usage/finish 等控制事件。
+	DurationMs   *int64 `json:"duration_ms,omitempty"`
+	FirstTokenMs *int64 `json:"first_token_ms,omitempty"`
+	LastTokenMs  *int64 `json:"last_token_ms,omitempty"`
 }
 
 type ToolStartParams struct {
@@ -329,8 +332,8 @@ type ToolEndParams struct {
 	Error           bool   `json:"error,omitempty"`
 	ResultTruncated bool   `json:"result_truncated,omitempty"`
 	ResultBytes     int    `json:"result_bytes,omitempty"`
-	// DurationMs 是 Guard 通过后到工具返回的执行段墙钟时间，不含审批等待。
-	DurationMs int64          `json:"duration_ms,omitempty"`
+	// DurationMs 是 Guard 通过后到工具返回的执行段墙钟时间，不含审批等待；nil 表示未执行（如 Guard 拒绝）。
+	DurationMs *int64         `json:"duration_ms,omitempty"`
 	Metadata   map[string]any `json:"metadata,omitempty"`
 }
 
